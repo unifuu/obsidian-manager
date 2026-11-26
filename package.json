@@ -1,0 +1,22 @@
+{
+  "name": "obsidian-manager",
+  "version": "0.1.7",
+  "description": "A personal Obsidian vault manager with hover previews and file organization.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
+  },
+  "author": "unifuu",
+  "license": "MIT",
+  "dependencies": {
+    "opencc-js": "^1.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.24.0",
+    "obsidian": "latest",
+    "tslib": "^2.8.0",
+    "typescript": "^5.7.0"
+  }
+}

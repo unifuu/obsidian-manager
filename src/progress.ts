@@ -1,0 +1,364 @@
+import { addIcon, App, Modal, Notice, Plugin, requestUrl, TFile } from "obsidian";
+
+const PROGRESS_ICON_ID = "obsidian-eve-progress-checklist";
+const PROGRESS_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 1.5 1.5L7 5"/><path d="M10 6h11"/><path d="m3 12 1.5 1.5L7 11"/><path d="M10 12h11"/><path d="m3 18 1.5 1.5L7 17"/><path d="M10 18h11"/></svg>';
+
+type Frontmatter = Record<string, unknown>;
+
+type ChecklistItem = {
+  done: boolean;
+  number: number;
+  title: string;
+  lineIndex: number;
+};
+
+type Episode = { number: number; title: string };
+type ProgressData = { items: ChecklistItem[]; total: number };
+
+function noteTypes(frontmatter: Frontmatter): string[] {
+  const rawTypes = frontmatter.type;
+  const types = Array.isArray(rawTypes) ? rawTypes : [rawTypes];
+  return types.flatMap((rawType) => {
+    if (rawType === null || rawType === undefined) return [];
+    return [String(rawType).replace(/^\[\[/, "").replace(/\]\]$/, "").split("|", 1)[0].trim()];
+  });
+}
+
+function isGameNote(frontmatter: Frontmatter): boolean {
+  return noteTypes(frontmatter).some((type) => type === "🎮" || /^game$/i.test(type));
+}
+
+function isAnimeNote(frontmatter: Frontmatter): boolean {
+  return noteTypes(frontmatter).some((type) => type === "📺" || /^anime$/i.test(type));
+}
+
+function isBookNote(frontmatter: Frontmatter): boolean {
+  return noteTypes(frontmatter).some((type) => type === "📚" || /^book$/i.test(type));
+}
+
+function frontmatterText(value: unknown): string {
+  const first = Array.isArray(value) ? value[0] : value;
+  if (typeof first !== "string") return "";
+  const match = first.trim().match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
+  return match ? (match[2] || match[1]).trim() : first.trim();
+}
+
+function parseChecklist(content: string, section: "Chapters" | "Episodes"): ChecklistItem[] {
+  const lines = content.split(/\r?\n/);
+  const heading = new RegExp(`^##\\s+${section}\\s*$`, "i");
+  const headingIndex = lines.findIndex((line) => heading.test(line));
+  if (headingIndex < 0) return [];
+  const endIndex = lines.findIndex((line, index) => index > headingIndex && /^#{1,2}\s/.test(line));
+  const items: ChecklistItem[] = [];
+  for (let index = headingIndex + 1; index < (endIndex < 0 ? lines.length : endIndex); index++) {
+    const match = lines[index].match(/^\s*[-*+]\s+\[([ xX])\]\s+(\d+)\s*(?:[.)]|:|-)\s*(.*?)\s*$/);
+    if (match?.[3]) items.push({ done: match[1].toLowerCase() === "x", number: Number(match[2]), title: match[3], lineIndex: index });
+  }
+  return items;
+}
+
+function initialProgress(items: ChecklistItem[], rawProgress: unknown, total: number): number {
+  const checked = items.filter((item) => item.done).length;
+  const stored = Number(rawProgress);
+  const value = checked > 0 ? checked : Number.isFinite(stored) && stored >= 0 ? Math.round(stored) : 0;
+  return Math.max(0, Math.min(total, value));
+}
+
+function updateChecklist(content: string, progress: number, section: "Chapters" | "Episodes"): string {
+  const items = parseChecklist(content, section);
+  if (!items.length) return content;
+  const lines = content.split(/\r?\n/);
+  const completed = Math.max(0, Math.min(items.length, Math.round(progress)));
+  items.forEach((item, index) => {
+    lines[item.lineIndex] = lines[item.lineIndex].replace(/\[([ xX])\]/, index < completed ? "[x]" : "[ ]");
+  });
+  return lines.join(content.includes("\r\n") ? "\r\n" : "\n");
+}
+
+function syncEpisodeChecklist(content: string, episodes: Episode[]): string {
+  const lineEnding = content.includes("\r\n") ? "\r\n" : "\n";
+  const lines = content.split(/\r?\n/);
+  const headingIndex = lines.findIndex((line) => /^##\s+Episodes\s*$/i.test(line));
+  if (headingIndex < 0) {
+    const entries = episodes.map((episode) => `- [ ] ${episode.number}. ${episode.title}`);
+    return `${content.replace(/\s*$/, "")}${lineEnding}${lineEnding}## Episodes${lineEnding}${lineEnding}${entries.join(lineEnding)}${lineEnding}`;
+  }
+  const endIndex = lines.findIndex((line, index) => index > headingIndex && /^#{1,2}\s/.test(line));
+  const items = parseChecklist(content, "Episodes");
+  const byNumber = new Map(items.map((item) => [item.number, item]));
+  for (const episode of episodes) {
+    const existing = byNumber.get(episode.number);
+    if (existing) {
+      lines[existing.lineIndex] = `- [${existing.done ? "x" : " "}] ${episode.number}. ${episode.title}`;
+    }
+  }
+  const missing = episodes.filter((episode) => !byNumber.has(episode.number));
+  if (missing.length) lines.splice(endIndex < 0 ? lines.length : endIndex, 0, ...missing.map((episode) => `- [ ] ${episode.number}. ${episode.title}`));
+  return lines.join(lineEnding);
+}
+
+function today(): string {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+async function requestWithRetry(options: Parameters<typeof requestUrl>[0]) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await requestUrl(options);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const transient = /(?:^|\D)(429|500|502|503|504)(?:\D|$)|timeout/i.test(message);
+      if (!transient || attempt === 3) throw error;
+      await delay(attempt * 1500);
+    }
+  }
+  throw new Error("Episode request failed after retries.");
+}
+
+class ProgressModal extends Modal {
+  private progress: number;
+
+  constructor(
+    app: App,
+    private title: string,
+    private cover: string,
+    private items: ChecklistItem[],
+    initial: number,
+    private total: number,
+    private unit: "chapters" | "episodes",
+    private onSaveProgress: (progress: number, data: ProgressData) => Promise<void>,
+    private onRefreshEpisodes?: () => Promise<ProgressData>
+  ) {
+    super(app);
+    this.progress = initial;
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("obsidian-eve-progress-modal");
+    this.contentEl.addClass("obsidian-eve-progress-content");
+    const tools = this.contentEl.createDiv({ cls: "obsidian-eve-progress-tools" });
+    const refresh = this.onRefreshEpisodes
+      ? tools.createEl("button", { cls: "obsidian-eve-progress-refresh", text: "↻", attr: { type: "button", "aria-label": "Refresh episodes", title: "Refresh episodes" } })
+      : null;
+    const header = this.contentEl.createDiv({ cls: "obsidian-eve-progress-header" });
+    header.createDiv({ cls: "obsidian-eve-progress-title", text: this.title });
+    if (this.cover) header.createEl("img", { cls: "obsidian-eve-progress-cover", attr: { src: this.cover, alt: "" } });
+
+    const progressBar = this.contentEl.createDiv({ cls: "obsidian-eve-progress-bar-wrap" });
+    const fill = progressBar.createDiv({ cls: "obsidian-eve-progress-bar-fill" });
+    const percentage = progressBar.createDiv({ cls: "obsidian-eve-progress-percent" });
+    const numberRow = this.contentEl.createDiv({ cls: "obsidian-eve-progress-number-row" });
+    const decrement = numberRow.createEl("button", { cls: "obsidian-eve-progress-step", text: "−" });
+    const readout = numberRow.createDiv({ cls: "obsidian-eve-progress-readout" });
+    const input = readout.createEl("input", { type: "number", cls: "obsidian-eve-progress-input", attr: { min: "0", max: String(this.total), step: "1" } });
+    readout.createSpan({ text: "/", cls: "obsidian-eve-progress-slash" });
+    const totalDisplay = readout.createSpan({ text: String(this.total), cls: "obsidian-eve-progress-total" });
+    const increment = numberRow.createEl("button", { cls: "obsidian-eve-progress-step", text: "+" });
+    const current = this.contentEl.createDiv({ cls: "obsidian-eve-progress-current" });
+    const actions = this.contentEl.createDiv({ cls: "obsidian-eve-progress-actions" });
+    actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
+    const save = actions.createEl("button", { text: "Save", cls: "mod-cta" });
+
+    const render = () => {
+      const percent = this.total ? Math.round((this.progress / this.total) * 100) : 0;
+      input.value = String(this.progress);
+      fill.style.width = `${percent}%`;
+      percentage.setText(`${percent}%`);
+      const item = this.progress > 0 ? this.items[this.progress - 1] : undefined;
+      current.setText(item
+        ? `${this.progress}. ${item.title}`
+        : `${this.unit === "episodes" ? "Episode" : "Chapter"} ${this.progress} of ${this.total}`);
+    };
+    const setProgress = (value: string | number) => {
+      this.progress = Math.max(0, Math.min(this.total, Math.round(Number(value) || 0)));
+      render();
+    };
+    decrement.addEventListener("click", () => setProgress(this.progress - 1));
+    increment.addEventListener("click", () => setProgress(this.progress + 1));
+    input.addEventListener("change", () => setProgress(input.value));
+    refresh?.addEventListener("click", async () => {
+      refresh.disabled = true;
+      try {
+        const data = await this.onRefreshEpisodes!();
+        this.items = data.items;
+        this.total = data.total;
+        input.max = String(this.total);
+        totalDisplay.setText(String(this.total));
+        setProgress(this.progress);
+        new Notice("English episode titles updated.");
+      } catch (error) {
+        console.error(error);
+        new Notice(`Could not fetch episode titles: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        refresh.disabled = false;
+      }
+    });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        await this.onSaveProgress(this.progress, { items: this.items, total: this.total });
+        this.close();
+      } catch (error) {
+        console.error(error);
+        new Notice(`Could not save progress: ${error instanceof Error ? error.message : String(error)}`);
+        save.disabled = false;
+      }
+    });
+    render();
+  }
+
+  onClose(): void { this.contentEl.empty(); }
+}
+
+export class ProgressTracker {
+  constructor(private app: App) {}
+
+  register(plugin: Plugin): void {
+    addIcon(PROGRESS_ICON_ID, PROGRESS_ICON_SVG);
+    plugin.addCommand({
+      id: "update-active-note-progress",
+      icon: PROGRESS_ICON_ID,
+      name: "Update progress for active game, anime, or book note",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
+        if (!(file instanceof TFile) || (!isGameNote(frontmatter) && !isAnimeNote(frontmatter) && !isBookNote(frontmatter))) return false;
+        if (!checking) void this.open(file, frontmatter);
+        return true;
+      }
+    });
+    plugin.addRibbonIcon(PROGRESS_ICON_ID, "Update game, anime, or book progress", () => this.openActiveNote());
+  }
+
+  private openActiveNote(): void {
+    const file = this.app.workspace.getActiveFile();
+    const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
+    if (!(file instanceof TFile) || (!isGameNote(frontmatter) && !isAnimeNote(frontmatter) && !isBookNote(frontmatter))) {
+      new Notice("Open a game, anime, or book note first.");
+      return;
+    }
+    void this.open(file, frontmatter);
+  }
+
+  private async fetchAnimeEpisodes(title: string): Promise<Episode[]> {
+    try {
+      const search = await requestWithRetry({ url: `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(title)}&limit=10`, method: "GET" });
+      const anime = (search.json as { data?: { mal_id?: number }[] }).data?.[0];
+      if (!anime?.mal_id) throw new Error("No MyAnimeList match found.");
+      const episodes: Episode[] = [];
+      for (let page = 1; ; page++) {
+        const response = await requestWithRetry({ url: `https://api.jikan.moe/v4/anime/${anime.mal_id}/episodes?page=${page}`, method: "GET" });
+        const data = response.json as { data?: { mal_id?: number; title?: string; title_english?: string }[]; pagination?: { has_next_page?: boolean } };
+        for (const episode of data.data ?? []) {
+          if (episode.mal_id) episodes.push({ number: episode.mal_id, title: episode.title_english ?? episode.title ?? `Episode ${episode.mal_id}` });
+        }
+        if (!data.pagination?.has_next_page) break;
+        await delay(500);
+      }
+      if (episodes.length) return episodes.sort((a, b) => a.number - b.number);
+    } catch (error) {
+      console.warn("Jikan episode lookup failed; falling back to MyAnimeList.", error);
+    }
+    return this.fetchEpisodesFromMyAnimeList(title);
+  }
+
+  private async fetchEpisodesFromMyAnimeList(title: string): Promise<Episode[]> {
+    const search = await requestWithRetry({ url: `https://myanimelist.net/search/all?q=${encodeURIComponent(title)}`, method: "GET" });
+    const match = search.text.match(/href="https:\/\/myanimelist\.net\/anime\/(\d+)\/([^"]+)"/);
+    if (!match) throw new Error("No MyAnimeList match found.");
+    const episodes: Episode[] = [];
+    let url = `https://myanimelist.net/anime/${match[1]}/${match[2]}/episode`;
+    const visited = new Set<string>();
+    while (url && !visited.has(url)) {
+      visited.add(url);
+      const response = await requestWithRetry({ url, method: "GET" });
+      const document = new DOMParser().parseFromString(response.text, "text/html");
+      for (const cell of Array.from(document.querySelectorAll("td.episode-title"))) {
+        const link = cell.querySelector('a[href*="/episode/"]');
+        const number = Number(link?.getAttribute("href")?.match(/\/episode\/(\d+)/)?.[1]);
+        const episodeTitle = link?.textContent?.trim();
+        if (number && episodeTitle) episodes.push({ number, title: episodeTitle });
+      }
+      url = document.querySelector('link[rel="next"]')?.getAttribute("href") ?? "";
+      await delay(500);
+    }
+    if (!episodes.length) throw new Error("No episodes returned by MyAnimeList.");
+    return episodes.sort((a, b) => a.number - b.number);
+  }
+
+  private async syncAnimeEpisodes(file: TFile, title: string): Promise<ProgressData> {
+    const episodes = await this.fetchAnimeEpisodes(title);
+    if (!episodes.length) throw new Error("No episodes returned by MyAnimeList.");
+    const content = await this.app.vault.read(file);
+    const updated = syncEpisodeChecklist(content, episodes);
+    if (updated !== content) await this.app.vault.modify(file, updated);
+    await this.app.fileManager.processFrontMatter(file, (properties) => {
+      properties.episodes = Math.max(Number(properties.episodes) || 0, episodes[episodes.length - 1].number);
+    });
+    const items = parseChecklist(updated, "Episodes");
+    return { items, total: Math.max(...episodes.map((episode) => episode.number)) };
+  }
+
+  private async open(file: TFile, frontmatter: Frontmatter): Promise<void> {
+    try {
+      const title = frontmatterText(frontmatter.title) || file.basename;
+      const content = await this.app.vault.read(file);
+      const section = isAnimeNote(frontmatter) ? "Episodes" : "Chapters";
+      const items = parseChecklist(content, section);
+      const totalProperty = isAnimeNote(frontmatter) ? frontmatter.episodes : frontmatter.chapters;
+      const configuredTotal = Number(Array.isArray(totalProperty) ? totalProperty[0] : totalProperty);
+      const propertyTotal = Number.isFinite(configuredTotal) && configuredTotal > 0 ? Math.floor(configuredTotal) : 0;
+      const checklistTotal = Math.max(0, ...items.map((item) => item.number));
+      const total = isAnimeNote(frontmatter)
+        ? Math.max(propertyTotal, checklistTotal)
+        : isBookNote(frontmatter)
+          ? Math.max(propertyTotal, checklistTotal)
+          : items.length;
+      if (!total && !isAnimeNote(frontmatter)) {
+        new Notice(isBookNote(frontmatter)
+          ? 'Set a "chapters" total or add numbered checkboxes under "## Chapters" to track this book.'
+          : 'Add numbered checkboxes under "## Chapters" to track this game.');
+        return;
+      }
+      const cover = frontmatterText(frontmatter.cover);
+      new ProgressModal(
+        this.app,
+        title,
+        cover,
+        items,
+        initialProgress(items, frontmatter.progress, total),
+        total,
+        isAnimeNote(frontmatter) ? "episodes" : "chapters",
+        async (progress, data) => {
+          if (data.items.length) {
+            const latestContent = await this.app.vault.read(file);
+            if (parseChecklist(latestContent, section).length !== data.items.length) {
+              throw new Error(`The ${section.toLowerCase()} checklist changed while the progress window was open. Reopen it and try again.`);
+            }
+            const updatedContent = updateChecklist(latestContent, progress, section);
+            if (updatedContent !== latestContent) await this.app.vault.modify(file, updatedContent);
+          }
+          await this.app.fileManager.processFrontMatter(file, (properties) => {
+            if (isAnimeNote(frontmatter)) properties.episodes = data.total;
+            else properties.chapters = data.total;
+            properties.progress = progress;
+            if (data.total > 0 && progress >= data.total) {
+              properties.status = "[[🟣 Fin]]";
+              properties.finished = today();
+            }
+          });
+          new Notice(`${isAnimeNote(frontmatter) ? "Watch " : ""}progress saved: ${progress}/${data.total}${isAnimeNote(frontmatter) ? " episodes" : ""}`);
+        },
+        isAnimeNote(frontmatter) ? () => this.syncAnimeEpisodes(file, title) : undefined
+      ).open();
+    } catch (error) {
+      console.error(error);
+      new Notice(`Could not open progress: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}
