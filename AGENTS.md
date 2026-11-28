@@ -7,7 +7,7 @@
 - Treat `type: [[📚]]` as a general book note type, including literature, novels, nonfiction, and technical books.
 - Keep features modular. `src/main.ts` coordinates lifecycle registration; feature behavior belongs in focused modules.
 - Run `npm run build` after code, dependency, or build-configuration changes. Report any check that cannot run.
-- For every plugin fix or feature change, increment the patch version by `0.0.1` in `manifest.json`, `package.json`, and `package-lock.json`, and add an English entry to `CHANGELOG.md`.
+- For each commit containing one or more plugin fixes or feature changes, increment the patch version by `0.0.1` in `manifest.json`, `package.json`, and `package-lock.json`, and add an English entry to `CHANGELOG.md`.
 
 ## Repository skills
 

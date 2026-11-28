@@ -85,6 +85,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private showTimer: number | null = null;
   private hideTimer: number | null = null;
   private activeLink: HTMLElement | null = null;
+  private previewGeneration = 0;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -97,10 +98,10 @@ export default class ObsidianEvePlugin extends Plugin {
       name: "Organize vault files",
       callback: () => void this.organizeFiles()
     });
-    this.addRibbonIcon("pie-chart", "Log activity time", () => this.openActivityForActiveNote());
+    this.addRibbonIcon("pie-chart", "Plan and log daily progress", () => this.openActivityForActiveNote());
     this.addCommand({
       id: "log-activity-time",
-      name: "Log activity time for active daily note",
+      name: "Plan and log daily progress",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
@@ -158,7 +159,7 @@ export default class ObsidianEvePlugin extends Plugin {
     };
     const needsActivityMigration = !Array.isArray(saved?.activities) && activityLegacy !== null;
     const needsActivityRemoval = Array.isArray(source.activities)
-      && source.activities.some((activity) => activity?.property === "📚");
+      && source.activities.some((activity) => activity?.property === "📚" || activity?.property === "🎮" || activity?.property === "💻");
     const needsMetadataMigration = !hasMetadataSettings && metadataLegacy !== null;
     if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration) await this.saveSettings();
   }
@@ -217,7 +218,6 @@ export default class ObsidianEvePlugin extends Plugin {
     return Array.isArray(mappings)
       ? mappings.filter((mapping): mapping is RelationMapping =>
         typeof mapping?.property === "string"
-        && mapping.property.trim().toLowerCase() !== "author"
         && typeof mapping?.targetFolder === "string")
       : [...DEFAULT_SETTINGS.noteRelationMappings];
   }
@@ -237,7 +237,7 @@ export default class ObsidianEvePlugin extends Plugin {
   }
 
   private openActivityModal(file: TFile, frontmatter: Record<string, unknown>): void {
-    new ActivityModal(this.app, file, frontmatter, this.settings).open();
+    new ActivityModal(this.app, file, frontmatter, this.settings, this.settings.coverField).open();
   }
 
   private installHoverPreview(): void {
@@ -280,23 +280,27 @@ export default class ObsidianEvePlugin extends Plugin {
 
   private schedulePreview(link: HTMLElement): void {
     this.clearShowTimer();
+    const generation = this.previewGeneration;
     this.showTimer = window.setTimeout(() => {
-      if (this.activeLink !== link || !this.preview || !link.isConnected) return this.hidePreview();
+      const preview = this.preview;
+      if (!preview || !this.isCurrentPreview(link, generation)) return;
       const target = link.getAttribute("data-href") ?? link.textContent?.trim();
       const note = target ? this.resolveNote(target) : null;
       const cover = note ? this.coverUrl(note) : null;
       if (!note || !cover) return this.hidePreview();
       const noteName = note.basename;
 
-      this.preview.empty();
-      const image = this.preview.createEl("img", { attr: { src: cover, alt: `Cover for ${noteName}` } });
-      image.addEventListener("error", () => this.hidePreview(), { once: true });
-      image.addEventListener("load", () => {
-        if (this.activeLink !== link || !this.preview || !link.isConnected) return this.hidePreview();
-        this.positionPreview(link);
-        this.preview.style.display = "block";
+      preview.empty();
+      const image = preview.createEl("img", { attr: { src: cover, alt: `Cover for ${noteName}` } });
+      image.addEventListener("error", () => {
+        if (this.isCurrentPreview(link, generation)) this.hidePreview();
       }, { once: true });
-      this.preview.style.display = "none";
+      image.addEventListener("load", () => {
+        if (!this.isCurrentPreview(link, generation)) return;
+        if (!this.positionPreview(link)) return this.hidePreview();
+        preview.style.display = "block";
+      }, { once: true });
+      preview.style.display = "none";
     }, SHOW_DELAY_MS);
   }
 
@@ -316,9 +320,17 @@ export default class ObsidianEvePlugin extends Plugin {
     return file instanceof TFile ? this.app.vault.getResourcePath(file) : null;
   }
 
-  private positionPreview(link: HTMLElement): void {
-    if (!this.preview || !link.isConnected) return void this.hidePreview();
+  private isCurrentPreview(link: HTMLElement, generation: number): boolean {
+    return this.previewGeneration === generation
+      && this.activeLink === link
+      && this.preview !== null
+      && link.isConnected;
+  }
+
+  private positionPreview(link: HTMLElement): boolean {
+    if (!this.preview || !link.isConnected || !link.getClientRects().length) return false;
     const rect = link.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
     const width = 220;
     const gap = 12;
     const left = rect.right + gap + width <= window.innerWidth - 8
@@ -326,6 +338,7 @@ export default class ObsidianEvePlugin extends Plugin {
       : Math.max(8, rect.left - width - gap);
     const top = Math.max(8, Math.min(rect.top, window.innerHeight - 328));
     this.preview.setCssProps({ left: `${left}px`, top: `${top}px` });
+    return true;
   }
 
   private scheduleHide(): void {
@@ -334,10 +347,16 @@ export default class ObsidianEvePlugin extends Plugin {
   }
 
   private hidePreview(): void {
+    this.previewGeneration += 1;
     this.clearShowTimer();
     this.clearHideTimer();
     this.activeLink = null;
-    if (this.preview) this.preview.style.display = "none";
+    if (this.preview) {
+      this.preview.style.display = "none";
+      this.preview.empty();
+      this.preview.style.removeProperty("left");
+      this.preview.style.removeProperty("top");
+    }
   }
 
   private clearShowTimer(): void {
@@ -466,7 +485,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
 
     this.renderFolderMappings(containerEl);
     this.renderRelationMappings(containerEl);
-    this.renderActivitySettings(containerEl);
     this.renderMetadataSettings(containerEl);
   }
 
@@ -513,87 +531,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .setDesc("Moves root-level Markdown notes whose filename ends with ? to this folder.")
       .addText((text) => text.setPlaceholder("Questions").setValue(this.plugin.settings.questionNoteTargetFolder).onChange(async (value) => {
         this.plugin.settings.questionNoteTargetFolder = value.trim(); await this.plugin.saveSettings();
-      }));
-  }
-
-  private renderActivitySettings(containerEl: HTMLElement): void {
-    containerEl.createEl("h3", { text: "Daily activity tracking" });
-    containerEl.createEl("p", { text: "Log time on daily notes and render an activity-tracker chart in Reading view." });
-
-    new Setting(containerEl)
-      .setName("Quick adjustment")
-      .setDesc("Minutes added or removed by the activity modal buttons.")
-      .addText((text) => text
-        .setValue(String(this.plugin.settings.stepMinutes))
-        .setPlaceholder("15")
-        .onChange(async (value) => {
-          const minutes = Number(value);
-          if (Number.isSafeInteger(minutes) && minutes > 0) {
-            this.plugin.settings.stepMinutes = minutes;
-            await this.plugin.saveSettings();
-          }
-        }));
-
-    for (const [index, activity] of this.plugin.settings.activities.entries()) {
-      containerEl.createEl("h4", { text: `Activity ${index + 1}` });
-      new Setting(containerEl)
-        .setName("Emoji")
-        .setDesc("Shown in the activity modal and chart legend.")
-        .addText((text) => text.setValue(activity.emoji).setPlaceholder("✨").onChange(async (value) => {
-          activity.emoji = value.trim();
-          await this.plugin.saveSettings();
-        }));
-      new Setting(containerEl)
-        .setName("Name")
-        .setDesc("A label such as Gaming or Developing.")
-        .addText((text) => text.setValue(activity.label).setPlaceholder("Gaming").onChange(async (value) => {
-          if (value.trim()) {
-            activity.label = value.trim();
-            await this.plugin.saveSettings();
-          }
-        }));
-      new Setting(containerEl)
-        .setName("Frontmatter property")
-        .setDesc("The property written to each daily note.")
-        .addText((text) => text.setValue(activity.property).setPlaceholder("✨").onChange(async (value) => {
-          const property = value.trim();
-          const duplicate = this.plugin.settings.activities.some((item, itemIndex) => itemIndex !== index && item.property === property);
-          if (property && property !== "type" && !duplicate) {
-            activity.property = property;
-            await this.plugin.saveSettings();
-          }
-        }));
-      new Setting(containerEl)
-        .setName("Chart color")
-        .setDesc("Any valid CSS color, for example #22c55e.")
-        .addText((text) => text.setValue(activity.color).setPlaceholder("#22c55e").onChange(async (value) => {
-          if (CSS.supports("color", value)) {
-            activity.color = value;
-            await this.plugin.saveSettings();
-          }
-        }));
-      new Setting(containerEl)
-        .setName("Remove this activity")
-        .setDesc("This does not remove activity values already stored in notes.")
-        .addButton((button) => button.setButtonText("Remove").setWarning().onClick(async () => {
-          this.plugin.settings.activities.splice(index, 1);
-          await this.plugin.saveSettings();
-          this.display();
-        }));
-    }
-
-    new Setting(containerEl)
-      .addButton((button) => button.setButtonText("Add activity").setCta().onClick(async () => {
-        const index = this.plugin.settings.activities.length + 1;
-        this.plugin.settings.activities.push({ property: `activity_${index}`, emoji: "✨", label: `Activity ${index}`, color: "#3b82f6" });
-        await this.plugin.saveSettings();
-        this.display();
-      }))
-      .addButton((button) => button.setButtonText("Restore defaults").onClick(async () => {
-        this.plugin.settings.activities = DEFAULT_ACTIVITY_SETTINGS.activities.map((activity) => ({ ...activity }));
-        this.plugin.settings.stepMinutes = DEFAULT_ACTIVITY_SETTINGS.stepMinutes;
-        await this.plugin.saveSettings();
-        this.display();
       }));
   }
 

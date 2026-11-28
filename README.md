@@ -6,7 +6,7 @@ Obsidian Manager is a personal vault manager for Obsidian. It helps organize not
 
 - Preview a note's cover image when hovering an internal link.
 - Organize local cover images and related root-level notes with configurable rules.
-- Log daily activities, get-up time, and expenses; render an activity chart in a note.
+- Log daily expenses.
 - Fill missing metadata for games, anime, and books from public services.
 - Track game, anime, and book progress from checklists or totals.
 - Automatically strike through completed tasks in daily notes.
@@ -36,24 +36,14 @@ Run **Organize vault files** from the Command Palette or use the folder ribbon i
 
 **Cover-image rules** map a note folder to a target image folder. A cover is moved only when it is a local image inside the configured image-source folder; leave that source folder blank to use the vault root. Supported formats are PNG, JPG, JPEG, GIF, WebP, BMP, and SVG. Remote and `data:` covers are never moved. Target folders are created as needed, and duplicate filenames receive a numeric suffix rather than overwriting a file.
 
-**Related root-note rules** move root-level Markdown notes when another note references them through a selected frontmatter property. New installations load editable defaults from [`organizer-rules.json`](organizer-rules.json) for `studio`, `series`, and `origin`. Root-level Markdown notes whose filenames end in `?` can also be routed to a dedicated question-note folder.
+**Related root-note rules** move root-level Markdown notes when another note references them through a selected frontmatter property. New installations load editable defaults from [`organizer-rules.json`](organizer-rules.json) for `studio`, `series`, `origin`, and `author`. Root-level Markdown notes whose filenames end in `?` can also be routed to a dedicated question-note folder.
 
 ### Daily notes
 
-On a note with `type: [[🗓️]]`, run **Log activity time for active daily note** or use the pie-chart ribbon icon. The log window records:
+On a note with `type: [[🗓️]]`, run **Plan and log daily progress** or use the pie-chart ribbon icon. The window records:
 
-- Minutes for each configured activity, with configurable quick-adjustment buttons.
-- `🛏️` as a get-up time.
 - `🛒` as a numeric daily expense total, including an optional amount-to-add control.
-
-Add this code block to a daily note to show its activity chart in Reading view:
-
-````markdown
-```activity-tracker
-```
-````
-
-The chart shows each activity's logged minutes and share of the total. When the current and prior daily-note filenames use `YYYY-MM-DD`, it also compares each activity with the previous daily note in the same folder.
+- A plain Markdown task for the next chapter or episode of any note whose `status` is `[[🟢 On]]`.
 
 Obsidian Manager also automatically wraps completed daily-note checklist items in `~~strikethrough~~`, and removes that formatting when an item is unchecked.
 
@@ -85,7 +75,6 @@ Open **Settings → Community plugins → Obsidian Manager** to configure:
 
 - The cover frontmatter property and the permitted local image-source folder.
 - Cover-image mappings, related root-note rules, and the question-note target folder.
-- Daily activities, their frontmatter properties, chart colors, and the quick-adjustment size.
 - IGDB credentials, match-selection behavior, and Traditional Chinese aliases.
 
 Plugin settings, including IGDB credentials and a temporary OAuth token, are stored only in the vault-local `data.json`. Do not commit that file.

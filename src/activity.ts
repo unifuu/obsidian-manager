@@ -12,10 +12,18 @@ export interface ActivitySettings {
   stepMinutes: number;
 }
 
-export const DEFAULT_ACTIVITIES: Activity[] = [
-  { property: "🎮", emoji: "🎮", label: "Gaming", color: "#ec4899" },
-  { property: "💻", emoji: "💻", label: "Developing", color: "#a855f7" }
-];
+interface ProgressPlanItem {
+  file: TFile;
+  title: string;
+  emoji: string;
+  type: "game" | "book" | "anime";
+  unit: string;
+  next: number;
+  total: number;
+  coverUrl: string | null;
+}
+
+export const DEFAULT_ACTIVITIES: Activity[] = [];
 
 export const DEFAULT_ACTIVITY_SETTINGS: ActivitySettings = {
   activities: DEFAULT_ACTIVITIES.map((activity) => ({ ...activity })),
@@ -37,15 +45,65 @@ function readExpense(value: unknown): string {
   return Number.isFinite(expense) && expense >= 0 ? String(expense) : "";
 }
 
-function timeInputValue(value: unknown): string {
-  if (typeof value !== "string") return "";
-  const match = value.trim().match(/^(\d{1,2}):(\d{2})$/);
-  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return "";
-  return `${match[1].padStart(2, "0")}:${match[2]}`;
-}
-
 function validColor(color: string): boolean {
   return typeof color === "string" && CSS.supports("color", color);
+}
+
+function frontmatterValues(value: unknown): string[] {
+  return (Array.isArray(value) ? value : [value])
+    .filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim().replace(/^\[\[|\]\]$/g, "").split("|", 1)[0].trim());
+}
+
+function frontmatterText(value: unknown): string {
+  return frontmatterValues(value)[0] ?? "";
+}
+
+function isOnStatus(frontmatter: Record<string, unknown>): boolean {
+  return frontmatterValues(frontmatter.status).some((status) => status === "🟢 On");
+}
+
+function coverUrl(app: App, file: TFile, coverField: string): string | null {
+  const value = app.metadataCache.getFileCache(file)?.frontmatter?.[coverField];
+  if (typeof value !== "string") return null;
+  let path = value.trim().replace(/^!/, "");
+  const wikiLink = path.match(/^\[\[(.+?)\]\]$/);
+  if (wikiLink) path = wikiLink[1];
+  if (path.includes("|")) path = path.split("|", 1)[0];
+  const markdownLink = path.match(/^!?\[.*?\]\((.+?)\)$/);
+  if (markdownLink) path = markdownLink[1];
+  if (!path) return null;
+  if (/^(https?:|data:)/i.test(path)) return path;
+  const cover = app.metadataCache.getFirstLinkpathDest(path, file.path);
+  return cover instanceof TFile ? app.vault.getResourcePath(cover) : null;
+}
+
+function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
+  return app.vault.getMarkdownFiles()
+    .flatMap((file) => {
+      const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+      if (!isOnStatus(frontmatter)) return [];
+      const types = frontmatterValues(frontmatter.type);
+      const isAnime = types.includes("📺") || types.some((type) => /^anime$/i.test(type));
+      const isBook = types.includes("📚") || types.some((type) => /^book$/i.test(type));
+      const isGame = types.includes("🎮") || types.some((type) => /^game$/i.test(type));
+      if (!isGame && !isBook && !isAnime) return [];
+      const type: ProgressPlanItem["type"] = isGame ? "game" : isBook ? "book" : "anime";
+      const emoji = type === "game" ? "🎮" : type === "book" ? "📚" : "📺";
+      const unit = isAnime ? "Ep." : isBook || isGame ? "Ch." : "Step";
+      const totalValue = isAnime ? frontmatter.episodes : frontmatter.chapters;
+      const total = Math.max(0, Math.floor(Number(Array.isArray(totalValue) ? totalValue[0] : totalValue) || 0));
+      const progress = Math.max(0, Math.floor(Number(Array.isArray(frontmatter.progress) ? frontmatter.progress[0] : frontmatter.progress) || 0));
+      return [{ file, title: frontmatterText(frontmatter.title) || file.basename, emoji, type, unit, next: progress + 1, total, coverUrl: coverUrl(app, file, coverField) }];
+    })
+    .sort((left, right) => {
+      const typeOrder = { game: 0, book: 1, anime: 2 };
+      return typeOrder[left.type] - typeOrder[right.type] || left.title.localeCompare(right.title);
+    });
+}
+
+function progressTask(item: ProgressPlanItem): string {
+  return `- [ ] ${item.emoji} [[${item.file.basename}]] ${item.unit} ${item.next}`;
 }
 
 export function normalizeActivitySettings(source: Partial<ActivitySettings> | null | undefined): ActivitySettings {
@@ -62,7 +120,7 @@ export function normalizeActivitySettings(source: Partial<ActivitySettings> | nu
           color: typeof activity.color === "string" && validColor(activity.color) ? activity.color : "#808080"
         };
       })
-      .filter((activity) => activity.property !== "📚")
+      .filter((activity) => activity.property !== "📚" && activity.property !== "🎮" && activity.property !== "💻")
       .filter((activity) => activity.property && activity.label)
     : DEFAULT_ACTIVITIES.map((activity) => ({ ...activity }));
   return {
@@ -75,12 +133,14 @@ export function normalizeActivitySettings(source: Partial<ActivitySettings> | nu
 
 export class ActivityModal extends Modal {
   private readonly values: Map<string, number>;
+  private readonly plannedProgress = new Map<string, ProgressPlanItem>();
 
   constructor(
     app: App,
     private readonly file: TFile,
     private readonly frontmatter: Record<string, unknown>,
-    private readonly settings: ActivitySettings
+    private readonly settings: ActivitySettings,
+    private readonly coverField: string
   ) {
     super(app);
     this.values = new Map(settings.activities.map((activity) => [activity.property, readMinutes(this.frontmatter[activity.property]) ]));
@@ -90,15 +150,6 @@ export class ActivityModal extends Modal {
     this.modalEl.addClass("obsidian-eve-activity-modal");
     this.contentEl.createEl("h2", { text: this.file.basename, cls: "obsidian-eve-daily-log-date" });
     const details = this.contentEl.createDiv({ cls: "obsidian-eve-daily-details" });
-    const timeRow = details.createDiv({ cls: "obsidian-eve-activity-row" });
-    timeRow.createEl("label", { text: "🛏️", attr: { for: "obsidian-eve-get-up-time" } });
-    const timeControls = timeRow.createDiv({ cls: "obsidian-eve-activity-controls" });
-    const getUpTime = timeControls.createEl("input", {
-      type: "time",
-      attr: { id: "obsidian-eve-get-up-time", "aria-label": "Get up time" }
-    });
-    getUpTime.value = timeInputValue(this.frontmatter["🛏️"]);
-
     const expenseRow = details.createDiv({ cls: "obsidian-eve-activity-row" });
     expenseRow.createEl("label", { text: "🛒", attr: { for: "obsidian-eve-expense-total" } });
     const expenseControls = expenseRow.createDiv({ cls: "obsidian-eve-activity-controls" });
@@ -137,6 +188,7 @@ export class ActivityModal extends Modal {
       expenseTotal.value = String(current + amount);
       hideExpenseAdder();
     });
+    this.renderProgressPlanner();
 
     const inputs = new Map<string, HTMLInputElement>();
 
@@ -161,7 +213,6 @@ export class ActivityModal extends Modal {
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: "Save", cls: "mod-cta" });
     save.addEventListener("click", async () => {
-      const time = getUpTime.value;
       const totalExpense = expenseTotal.value.trim() ? Number(expenseTotal.value) : 0;
       if (!Number.isFinite(totalExpense) || totalExpense < 0) {
         expenseTotal.focus();
@@ -181,11 +232,11 @@ export class ActivityModal extends Modal {
       save.disabled = true;
       try {
         await this.app.fileManager.processFrontMatter(this.file, (frontmatter) => {
-          frontmatter["🛏️"] = time;
           frontmatter["🛒"] = totalExpense;
           for (const [property, value] of values) frontmatter[property] = value;
         });
-        new Notice("Daily log saved.");
+        const tasksAdded = await this.appendPlannedTasks();
+        new Notice(tasksAdded ? `Daily plan saved with ${tasksAdded} task(s).` : "Daily plan saved.");
         this.close();
       } catch (error) {
         console.error(error);
@@ -193,6 +244,66 @@ export class ActivityModal extends Modal {
         save.disabled = false;
       }
     });
+  }
+
+  private renderProgressPlanner(): void {
+    const planner = this.contentEl.createDiv({ cls: "obsidian-eve-progress-planner" });
+    planner.createEl("h3", { text: "Progress planner" });
+    const items = progressPlanItems(this.app, this.coverField);
+    if (!items.length) {
+      planner.createEl("p", { text: "No notes with status 🟢 On were found.", cls: "obsidian-eve-muted" });
+      return;
+    }
+    const list = planner.createDiv({ cls: "obsidian-eve-progress-plan-list" });
+    for (const item of items) {
+      const row = list.createDiv({ cls: "obsidian-eve-progress-plan-row", attr: { role: "checkbox", tabindex: "0", "aria-checked": "false", "aria-label": `Plan next ${item.unit} for ${item.title}` } });
+      if (item.coverUrl) row.createEl("img", { cls: "obsidian-eve-progress-plan-cover", attr: { src: item.coverUrl, alt: `Cover for ${item.title}` } });
+      else row.createSpan({ cls: "obsidian-eve-progress-plan-cover is-missing", attr: { "aria-label": "Cover unavailable" } });
+      const details = row.createDiv({ cls: "obsidian-eve-progress-plan-details" });
+      details.createDiv({ text: item.title, cls: "obsidian-eve-progress-plan-title" });
+      const total = item.total ? ` of ${item.total}` : "";
+      details.createDiv({ text: `Next: ${item.unit} ${item.next}${total}`, cls: "obsidian-eve-muted" });
+      const selected = row.createSpan({ text: "🔥", cls: "obsidian-eve-progress-plan-selected", attr: { "aria-hidden": "true" } });
+      const toggle = () => {
+        const isSelected = this.plannedProgress.has(item.file.path);
+        if (isSelected) this.plannedProgress.delete(item.file.path);
+        else this.plannedProgress.set(item.file.path, item);
+        row.toggleClass("is-planned", !isSelected);
+        selected.toggleClass("is-visible", !isSelected);
+        row.setAttribute("aria-checked", String(!isSelected));
+      };
+      row.addEventListener("click", toggle);
+      row.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggle();
+      });
+    }
+  }
+
+  private async appendPlannedTasks(): Promise<number> {
+    const tasks = [...this.plannedProgress.values()].map(progressTask);
+    if (!tasks.length) return 0;
+    let added = 0;
+    await this.app.vault.process(this.file, (content) => {
+      const missing = tasks.filter((task) => !content.includes(task));
+      added = missing.length;
+      if (!missing.length) return content;
+      const taskHeading = /^##\s+📋\s+Tasks\s*$(?:\r?\n)?/im.exec(content);
+      if (!taskHeading || taskHeading.index === undefined) {
+        return `${content.replace(/\s*$/, "")}${content.trim() ? "\n\n" : ""}## 📋 Tasks\n\n${missing.join("\n")}\n`;
+      }
+      const sectionStart = taskHeading.index + taskHeading[0].length;
+      const nextHeading = /^##\s+/m.exec(content.slice(sectionStart));
+      if (!nextHeading || nextHeading.index === undefined) {
+        return `${content.replace(/\s*$/, "")}\n\n${missing.join("\n")}\n`;
+      }
+      const insertionPoint = sectionStart + nextHeading.index;
+      const before = content.slice(0, insertionPoint).replace(/\s*$/, "");
+      const after = content.slice(insertionPoint).replace(/^\s*/, "");
+      return `${before}\n\n${missing.join("\n")}\n\n${after}`;
+    });
+    return added;
   }
 
   onClose(): void { this.contentEl.empty(); }

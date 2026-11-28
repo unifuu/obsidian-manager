@@ -2,17 +2,19 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
-## 0.1.7
+## 0.1.8
 
-- Expanded `type: [[📚]]` metadata filling and progress-tracking documentation to cover all books, including literature and novels.
-
-## 0.1.6
-
-- Fixed detached cover previews appearing in the top-left corner after navigating through an internal link.
+- Fixed cover previews appearing at the top-left after opening a linked note from a daily note.
+- Added a multi-select daily progress planner for active games, books, and anime. It uses cover cards, preserves type order, and appends selected next-unit tasks to `📋 Tasks`.
+- Removed the built-in Gaming and Developing time inputs and Settings section; daily logging now records expenses only.
+- Renamed the daily-note command and ribbon tooltip to “Plan and log daily progress”.
+- Restored support for `author` related-note organizer mappings.
 
 ## 0.1.5
 
 - Fixed cover previews remaining visible after following an internal link from a daily note.
+- Fixed detached cover previews appearing in the top-left corner after navigating through an internal link.
+- Expanded `type: [[📚]]` metadata filling and progress-tracking documentation to cover all books, including literature and novels.
 
 ## 0.1.4
 

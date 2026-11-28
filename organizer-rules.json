@@ -2,7 +2,8 @@
   "noteRelationMappings": [
     { "property": "studio", "targetFolder": "☁️ Infra/Options/Studios" },
     { "property": "series", "targetFolder": "☁️ Infra/Options/Series" },
-    { "property": "origin", "targetFolder": "☁️ Infra/Options/Countries" }
+    { "property": "origin", "targetFolder": "☁️ Infra/Options/Countries" },
+    { "property": "author", "targetFolder": "☁️ Infra/Options/Authors" }
   ],
-  "questionNoteTargetFolder": "🍵 Mindset/Questions"
+  "questionNoteTargetFolder": "💬 Chats"
 }

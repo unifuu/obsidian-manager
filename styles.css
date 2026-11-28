@@ -19,8 +19,8 @@
 }
 
 .obsidian-eve-activity-modal {
-  width: 290px;
-  max-width: 90vw;
+  width: 440px;
+  max-width: 92vw;
 }
 
 .obsidian-eve-daily-log-date {
@@ -43,6 +43,19 @@
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
+.obsidian-eve-progress-planner { margin-bottom: 1.25em; padding-bottom: 0.5em; border-bottom: 1px solid var(--background-modifier-border); }
+.obsidian-eve-progress-planner h3 { margin: 0 0 8px; }
+.obsidian-eve-progress-plan-list { display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 360px); overflow-y: auto; padding: 2px 6px 2px 2px; }
+.obsidian-eve-progress-plan-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); cursor: pointer; }
+.obsidian-eve-progress-plan-row:hover, .obsidian-eve-progress-plan-row:focus-visible { border-color: var(--interactive-accent); outline: none; }
+.obsidian-eve-progress-plan-row.is-planned { border-color: var(--color-green); background: color-mix(in srgb, var(--color-green) 12%, var(--background-secondary)); }
+.obsidian-eve-progress-plan-cover { width: 58px; height: 78px; border-radius: var(--radius-s); object-fit: cover; background: var(--background-modifier-border); }
+.obsidian-eve-progress-plan-cover.is-missing { display: block; }
+.obsidian-eve-progress-plan-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-semibold); }
+.obsidian-eve-progress-plan-details { min-width: 0; }
+.obsidian-eve-progress-plan-selected { visibility: hidden; filter: hue-rotate(100deg) saturate(1.8); font-size: 1.25em; }
+.obsidian-eve-progress-plan-selected.is-visible { visibility: visible; }
+
 .obsidian-eve-activity-controls,
 .obsidian-eve-activity-actions {
   display: flex;
@@ -53,11 +66,6 @@
 .obsidian-eve-activity-controls input {
   width: 58px;
   text-align: right;
-}
-
-.obsidian-eve-activity-controls input[type="time"] {
-  width: 116px;
-  text-align: center;
 }
 
 .obsidian-eve-activity-actions {
