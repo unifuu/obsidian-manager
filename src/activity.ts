@@ -20,6 +20,7 @@ interface ProgressPlanItem {
   unit: string;
   next: number;
   total: number;
+  progressText: string;
   coverUrl: string | null;
 }
 
@@ -59,6 +60,12 @@ function frontmatterText(value: unknown): string {
   return frontmatterValues(value)[0] ?? "";
 }
 
+function nonNegativeInteger(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const numeric = Number(Array.isArray(value) ? value[0] : value);
+  return Number.isFinite(numeric) && numeric >= 0 ? Math.floor(numeric) : null;
+}
+
 function isOnStatus(frontmatter: Record<string, unknown>): boolean {
   return frontmatterValues(frontmatter.status).some((status) => status === "🟢 On");
 }
@@ -92,9 +99,19 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       const emoji = type === "game" ? "🎮" : type === "book" ? "📚" : "📺";
       const unit = isAnime ? "Ep." : isBook || isGame ? "Ch." : "Step";
       const totalValue = isAnime ? frontmatter.episodes : frontmatter.chapters;
-      const total = Math.max(0, Math.floor(Number(Array.isArray(totalValue) ? totalValue[0] : totalValue) || 0));
-      const progress = Math.max(0, Math.floor(Number(Array.isArray(frontmatter.progress) ? frontmatter.progress[0] : frontmatter.progress) || 0));
-      return [{ file, title: frontmatterText(frontmatter.title) || file.basename, emoji, type, unit, next: progress + 1, total, coverUrl: coverUrl(app, file, coverField) }];
+      const total = nonNegativeInteger(totalValue);
+      const progress = nonNegativeInteger(frontmatter.progress);
+      return [{
+        file,
+        title: frontmatterText(frontmatter.title) || file.basename,
+        emoji,
+        type,
+        unit,
+        next: (progress ?? 0) + 1,
+        total: total ?? 0,
+        progressText: progress === null || total === null ? "" : `${progress}/${total}`,
+        coverUrl: coverUrl(app, file, coverField)
+      }];
     })
     .sort((left, right) => {
       const typeOrder = { game: 0, book: 1, anime: 2 };
@@ -248,36 +265,35 @@ export class ActivityModal extends Modal {
 
   private renderProgressPlanner(): void {
     const planner = this.contentEl.createDiv({ cls: "obsidian-eve-progress-planner" });
-    planner.createEl("h3", { text: "Progress planner" });
     const items = progressPlanItems(this.app, this.coverField);
     if (!items.length) {
       planner.createEl("p", { text: "No notes with status 🟢 On were found.", cls: "obsidian-eve-muted" });
       return;
     }
     const list = planner.createDiv({ cls: "obsidian-eve-progress-plan-list" });
-    for (const item of items) {
-      const row = list.createDiv({ cls: "obsidian-eve-progress-plan-row", attr: { role: "checkbox", tabindex: "0", "aria-checked": "false", "aria-label": `Plan next ${item.unit} for ${item.title}` } });
-      if (item.coverUrl) row.createEl("img", { cls: "obsidian-eve-progress-plan-cover", attr: { src: item.coverUrl, alt: `Cover for ${item.title}` } });
-      else row.createSpan({ cls: "obsidian-eve-progress-plan-cover is-missing", attr: { "aria-label": "Cover unavailable" } });
-      const details = row.createDiv({ cls: "obsidian-eve-progress-plan-details" });
-      details.createDiv({ text: item.title, cls: "obsidian-eve-progress-plan-title" });
-      const total = item.total ? ` of ${item.total}` : "";
-      details.createDiv({ text: `Next: ${item.unit} ${item.next}${total}`, cls: "obsidian-eve-muted" });
-      const selected = row.createSpan({ text: "🔥", cls: "obsidian-eve-progress-plan-selected", attr: { "aria-hidden": "true" } });
-      const toggle = () => {
-        const isSelected = this.plannedProgress.has(item.file.path);
-        if (isSelected) this.plannedProgress.delete(item.file.path);
-        else this.plannedProgress.set(item.file.path, item);
-        row.toggleClass("is-planned", !isSelected);
-        selected.toggleClass("is-visible", !isSelected);
-        row.setAttribute("aria-checked", String(!isSelected));
-      };
-      row.addEventListener("click", toggle);
-      row.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        toggle();
-      });
+    for (const type of ["game", "book", "anime"] as const) {
+      const groupItems = items.filter((candidate) => candidate.type === type);
+      if (!groupItems.length) continue;
+      const group = list.createDiv({ cls: "obsidian-eve-progress-plan-group" });
+      for (const item of groupItems) {
+        const row = group.createDiv({ cls: "obsidian-eve-progress-plan-row", attr: { role: "checkbox", tabindex: "0", "aria-checked": "false", "aria-label": `Plan next ${item.unit} for ${item.title}` } });
+        if (item.coverUrl) row.createEl("img", { cls: "obsidian-eve-progress-plan-cover", attr: { src: item.coverUrl, alt: `Cover for ${item.title}` } });
+        else row.createSpan({ cls: "obsidian-eve-progress-plan-cover is-missing", attr: { "aria-label": "Cover unavailable" } });
+        if (item.progressText) row.createDiv({ text: item.progressText, cls: "obsidian-eve-progress-plan-progress" });
+        const toggle = () => {
+          const isSelected = this.plannedProgress.has(item.file.path);
+          if (isSelected) this.plannedProgress.delete(item.file.path);
+          else this.plannedProgress.set(item.file.path, item);
+          row.toggleClass("is-planned", !isSelected);
+          row.setAttribute("aria-checked", String(!isSelected));
+        };
+        row.addEventListener("click", toggle);
+        row.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          toggle();
+        });
+      }
     }
   }
 

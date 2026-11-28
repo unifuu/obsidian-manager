@@ -2,6 +2,12 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.9
+
+- Redesigned the daily progress planner with selectable cover grids, optional progress badges, and responsive scrolling.
+- Added one context-aware ribbon action that opens daily planning or game, book, and anime progress tracking for the active note.
+- Removed daily get-up-time entry from the planner and improved the expense input on mobile layouts.
+
 ## 0.1.8
 
 - Fixed cover previews appearing at the top-left after opening a linked note from a daily note.

@@ -86,6 +86,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private hideTimer: number | null = null;
   private activeLink: HTMLElement | null = null;
   private previewGeneration = 0;
+  private progressTracker!: ProgressTracker;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -98,7 +99,8 @@ export default class ObsidianEvePlugin extends Plugin {
       name: "Organize vault files",
       callback: () => void this.organizeFiles()
     });
-    this.addRibbonIcon("pie-chart", "Plan and log daily progress", () => this.openActivityForActiveNote());
+    this.progressTracker = new ProgressTracker(this.app);
+    this.addRibbonIcon("pie-chart", "Plan daily progress or update note progress", () => this.openContextualProgress());
     this.addCommand({
       id: "log-activity-time",
       name: "Plan and log daily progress",
@@ -120,7 +122,7 @@ export default class ObsidianEvePlugin extends Plugin {
         return true;
       }
     });
-    new ProgressTracker(this.app).register(this);
+    this.progressTracker.register(this);
     this.registerMarkdownCodeBlockProcessor("activity-tracker", (_source, element, context) => {
       const file = this.app.vault.getAbstractFileByPath(context.sourcePath);
       if (!(file instanceof TFile)) {
@@ -234,6 +236,20 @@ export default class ObsidianEvePlugin extends Plugin {
       return;
     }
     this.openActivityModal(file, frontmatter);
+  }
+
+  private openContextualProgress(): void {
+    const file = this.app.workspace.getActiveFile();
+    if (!(file instanceof TFile)) {
+      new Notice("Open a daily note, game, book, or anime note first.");
+      return;
+    }
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    if (isDailyNote(frontmatter)) {
+      this.openActivityModal(file, frontmatter);
+      return;
+    }
+    if (!this.progressTracker.openActiveNote()) new Notice("This note does not support daily planning or progress tracking.");
   }
 
   private openActivityModal(file: TFile, frontmatter: Record<string, unknown>): void {

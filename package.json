@@ -1,6 +1,6 @@
 {
   "name": "obsidian-manager",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "A personal Obsidian vault manager with hover previews and file organization.",
   "main": "main.js",
   "scripts": {

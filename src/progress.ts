@@ -232,17 +232,16 @@ export class ProgressTracker {
         return true;
       }
     });
-    plugin.addRibbonIcon(PROGRESS_ICON_ID, "Update game, anime, or book progress", () => this.openActiveNote());
   }
 
-  private openActiveNote(): void {
+  openActiveNote(): boolean {
     const file = this.app.workspace.getActiveFile();
     const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
     if (!(file instanceof TFile) || (!isGameNote(frontmatter) && !isAnimeNote(frontmatter) && !isBookNote(frontmatter))) {
-      new Notice("Open a game, anime, or book note first.");
-      return;
+      return false;
     }
     void this.open(file, frontmatter);
+    return true;
   }
 
   private async fetchAnimeEpisodes(title: string): Promise<Episode[]> {
