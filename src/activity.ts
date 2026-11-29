@@ -66,8 +66,8 @@ function nonNegativeInteger(value: unknown): number | null {
   return Number.isFinite(numeric) && numeric >= 0 ? Math.floor(numeric) : null;
 }
 
-function isOnStatus(frontmatter: Record<string, unknown>): boolean {
-  return frontmatterValues(frontmatter.status).some((status) => status === "🟢 On");
+function isInProgressStatus(frontmatter: Record<string, unknown>): boolean {
+  return frontmatter.status === false;
 }
 
 function coverUrl(app: App, file: TFile, coverField: string): string | null {
@@ -89,7 +89,7 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
   return app.vault.getMarkdownFiles()
     .flatMap((file) => {
       const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-      if (!isOnStatus(frontmatter)) return [];
+      if (!isInProgressStatus(frontmatter)) return [];
       const types = frontmatterValues(frontmatter.type);
       const isAnime = types.includes("📺") || types.some((type) => /^anime$/i.test(type));
       const isBook = types.includes("📚") || types.some((type) => /^book$/i.test(type));
@@ -267,7 +267,7 @@ export class ActivityModal extends Modal {
     const planner = this.contentEl.createDiv({ cls: "obsidian-eve-progress-planner" });
     const items = progressPlanItems(this.app, this.coverField);
     if (!items.length) {
-      planner.createEl("p", { text: "No notes with status 🟢 On were found.", cls: "obsidian-eve-muted" });
+      planner.createEl("p", { text: "No in-progress game, book, or anime notes were found.", cls: "obsidian-eve-muted" });
       return;
     }
     const list = planner.createDiv({ cls: "obsidian-eve-progress-plan-list" });

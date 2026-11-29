@@ -2,6 +2,11 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.10
+
+- Updated progress tracking and daily planning for three status states: finished, in progress, and suspended.
+- Added a monochrome Suspend control to the progress dialog and allowed chapterless notes to manage their status.
+
 ## 0.1.9
 
 - Redesigned the daily progress planner with selectable cover grids, optional progress badges, and responsive scrolling.

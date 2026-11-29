@@ -134,7 +134,7 @@
 
 .obsidian-eve-progress-modal { width: 280px; max-width: 90vw; }
 .obsidian-eve-progress-content { padding: 4px; }
-.obsidian-eve-progress-tools { display: flex; justify-content: flex-start; margin-bottom: 4px; }
+.obsidian-eve-progress-tools { display: flex; justify-content: flex-start; gap: 4px; margin-bottom: 4px; }
 .obsidian-eve-progress-refresh { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 4px; font-size: 18px; line-height: 1; }
 .obsidian-eve-progress-header { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 16px; text-align: center; }
 .obsidian-eve-progress-title { font-size: 1.05em; font-weight: 600; }

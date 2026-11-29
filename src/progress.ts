@@ -1,4 +1,4 @@
-import { addIcon, App, Modal, Notice, Plugin, requestUrl, TFile } from "obsidian";
+import { addIcon, App, Modal, Notice, Plugin, requestUrl, setIcon, TFile } from "obsidian";
 
 const PROGRESS_ICON_ID = "obsidian-eve-progress-checklist";
 const PROGRESS_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 1.5 1.5L7 5"/><path d="M10 6h11"/><path d="m3 12 1.5 1.5L7 11"/><path d="M10 12h11"/><path d="m3 18 1.5 1.5L7 17"/><path d="M10 18h11"/></svg>';
@@ -132,6 +132,7 @@ class ProgressModal extends Modal {
     private total: number,
     private unit: "chapters" | "episodes",
     private onSaveProgress: (progress: number, data: ProgressData) => Promise<void>,
+    private onSuspend: () => Promise<void>,
     private onRefreshEpisodes?: () => Promise<ProgressData>
   ) {
     super(app);
@@ -142,6 +143,11 @@ class ProgressModal extends Modal {
     this.modalEl.addClass("obsidian-eve-progress-modal");
     this.contentEl.addClass("obsidian-eve-progress-content");
     const tools = this.contentEl.createDiv({ cls: "obsidian-eve-progress-tools" });
+    const suspend = tools.createEl("button", {
+      cls: "obsidian-eve-progress-refresh",
+      attr: { type: "button", "aria-label": "Suspend progress", title: "Suspend progress" }
+    });
+    setIcon(suspend, "pause");
     const refresh = this.onRefreshEpisodes
       ? tools.createEl("button", { cls: "obsidian-eve-progress-refresh", text: "↻", attr: { type: "button", "aria-label": "Refresh episodes", title: "Refresh episodes" } })
       : null;
@@ -196,6 +202,17 @@ class ProgressModal extends Modal {
         new Notice(`Could not fetch episode titles: ${error instanceof Error ? error.message : String(error)}`);
       } finally {
         refresh.disabled = false;
+      }
+    });
+    suspend.addEventListener("click", async () => {
+      suspend.disabled = true;
+      try {
+        await this.onSuspend();
+        this.close();
+      } catch (error) {
+        console.error(error);
+        new Notice(`Could not suspend progress: ${error instanceof Error ? error.message : String(error)}`);
+        suspend.disabled = false;
       }
     });
     save.addEventListener("click", async () => {
@@ -318,12 +335,6 @@ export class ProgressTracker {
         : isBookNote(frontmatter)
           ? Math.max(propertyTotal, checklistTotal)
           : items.length;
-      if (!total && !isAnimeNote(frontmatter)) {
-        new Notice(isBookNote(frontmatter)
-          ? 'Set a "chapters" total or add numbered checkboxes under "## Chapters" to track this book.'
-          : 'Add numbered checkboxes under "## Chapters" to track this game.');
-        return;
-      }
       const cover = frontmatterText(frontmatter.cover);
       new ProgressModal(
         this.app,
@@ -346,12 +357,18 @@ export class ProgressTracker {
             if (isAnimeNote(frontmatter)) properties.episodes = data.total;
             else properties.chapters = data.total;
             properties.progress = progress;
+            properties.status = data.total > 0 ? progress >= data.total : false;
             if (data.total > 0 && progress >= data.total) {
-              properties.status = "[[🟣 Fin]]";
               properties.finished = today();
             }
           });
           new Notice(`${isAnimeNote(frontmatter) ? "Watch " : ""}progress saved: ${progress}/${data.total}${isAnimeNote(frontmatter) ? " episodes" : ""}`);
+        },
+        async () => {
+          await this.app.fileManager.processFrontMatter(file, (properties) => {
+            properties.status = null;
+          });
+          new Notice("Progress suspended.");
         },
         isAnimeNote(frontmatter) ? () => this.syncAnimeEpisodes(file, title) : undefined
       ).open();
