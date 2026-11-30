@@ -2,6 +2,16 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.11
+
+- Renamed the ribbon action to “Open progress tracker” and limited progress tracking and daily planning to games and books.
+- Updated daily planned tasks to append inside the `## 📋 Tasks` section, and removed daily expense and saved Anime activity logging.
+- Added Organizer cleanup for unused property history and matching Base configuration.
+- Routed root notes ending in `?` to `🍵 Mindset/Topics` with the `💬 Topic` template.
+- Improved game metadata with Hong Kong-first Traditional Chinese aliases and country-note creation for developer origins.
+- Added ISBN-13 filling for books through Google Books and Open Library.
+- Reorganized settings into compact submenus and renamed the plugin display name to “Manager”.
+
 ## 0.1.10
 
 - Updated progress tracking and daily planning for three status states: finished, in progress, and suspended.

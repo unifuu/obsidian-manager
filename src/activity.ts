@@ -16,7 +16,7 @@ interface ProgressPlanItem {
   file: TFile;
   title: string;
   emoji: string;
-  type: "game" | "book" | "anime";
+  type: "game" | "book";
   unit: string;
   next: number;
   total: number;
@@ -39,11 +39,6 @@ export function isDailyNote(frontmatter: Record<string, unknown>): boolean {
 export function readMinutes(value: unknown): number {
   const minutes = typeof value === "number" || typeof value === "string" ? Number(value) : 0;
   return Number.isSafeInteger(minutes) && minutes > 0 ? minutes : 0;
-}
-
-function readExpense(value: unknown): string {
-  const expense = typeof value === "number" || typeof value === "string" ? Number(value) : 0;
-  return Number.isFinite(expense) && expense >= 0 ? String(expense) : "";
 }
 
 function validColor(color: string): boolean {
@@ -91,14 +86,13 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
       if (!isInProgressStatus(frontmatter)) return [];
       const types = frontmatterValues(frontmatter.type);
-      const isAnime = types.includes("📺") || types.some((type) => /^anime$/i.test(type));
       const isBook = types.includes("📚") || types.some((type) => /^book$/i.test(type));
       const isGame = types.includes("🎮") || types.some((type) => /^game$/i.test(type));
-      if (!isGame && !isBook && !isAnime) return [];
-      const type: ProgressPlanItem["type"] = isGame ? "game" : isBook ? "book" : "anime";
-      const emoji = type === "game" ? "🎮" : type === "book" ? "📚" : "📺";
-      const unit = isAnime ? "Ep." : isBook || isGame ? "Ch." : "Step";
-      const totalValue = isAnime ? frontmatter.episodes : frontmatter.chapters;
+      if (!isGame && !isBook) return [];
+      const type: ProgressPlanItem["type"] = isGame ? "game" : "book";
+      const emoji = type === "game" ? "🎮" : "📚";
+      const unit = "Ch.";
+      const totalValue = frontmatter.chapters;
       const total = nonNegativeInteger(totalValue);
       const progress = nonNegativeInteger(frontmatter.progress);
       return [{
@@ -114,7 +108,7 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       }];
     })
     .sort((left, right) => {
-      const typeOrder = { game: 0, book: 1, anime: 2 };
+      const typeOrder = { game: 0, book: 1 };
       return typeOrder[left.type] - typeOrder[right.type] || left.title.localeCompare(right.title);
     });
 }
@@ -137,7 +131,7 @@ export function normalizeActivitySettings(source: Partial<ActivitySettings> | nu
           color: typeof activity.color === "string" && validColor(activity.color) ? activity.color : "#808080"
         };
       })
-      .filter((activity) => activity.property !== "📚" && activity.property !== "🎮" && activity.property !== "💻")
+      .filter((activity) => activity.property !== "📚" && activity.property !== "🎮" && activity.property !== "📺" && activity.property !== "💻")
       .filter((activity) => activity.property && activity.label)
     : DEFAULT_ACTIVITIES.map((activity) => ({ ...activity }));
   return {
@@ -166,45 +160,6 @@ export class ActivityModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("obsidian-eve-activity-modal");
     this.contentEl.createEl("h2", { text: this.file.basename, cls: "obsidian-eve-daily-log-date" });
-    const details = this.contentEl.createDiv({ cls: "obsidian-eve-daily-details" });
-    const expenseRow = details.createDiv({ cls: "obsidian-eve-activity-row" });
-    expenseRow.createEl("label", { text: "🛒", attr: { for: "obsidian-eve-expense-total" } });
-    const expenseControls = expenseRow.createDiv({ cls: "obsidian-eve-activity-controls" });
-    const expenseTotal = expenseControls.createEl("input", {
-      type: "number",
-      attr: { id: "obsidian-eve-expense-total", min: "0", step: "0.01", placeholder: "0", "aria-label": "Expense total" }
-    });
-    expenseTotal.value = readExpense(this.frontmatter["🛒"]);
-    const addExpense = expenseControls.createEl("button", { text: "Add", attr: { type: "button" } });
-    const amountToAdd = expenseControls.createEl("input", {
-      type: "number",
-      attr: { min: "0", step: "0.01", placeholder: "+0", "aria-label": "Expense amount to add" }
-    });
-    const confirmExpense = expenseControls.createEl("button", { text: "✓", attr: { type: "button", "aria-label": "Add entered expense" } });
-    const hideExpenseAdder = () => {
-      amountToAdd.style.display = "none";
-      confirmExpense.style.display = "none";
-      addExpense.style.display = "";
-    };
-    hideExpenseAdder();
-    addExpense.addEventListener("click", () => {
-      addExpense.style.display = "none";
-      amountToAdd.style.display = "";
-      confirmExpense.style.display = "";
-      amountToAdd.value = "";
-      amountToAdd.focus();
-    });
-    confirmExpense.addEventListener("click", () => {
-      const amount = Number(amountToAdd.value);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        amountToAdd.focus();
-        new Notice("Enter a positive expense amount to add.");
-        return;
-      }
-      const current = Number(expenseTotal.value) || 0;
-      expenseTotal.value = String(current + amount);
-      hideExpenseAdder();
-    });
     this.renderProgressPlanner();
 
     const inputs = new Map<string, HTMLInputElement>();
@@ -230,12 +185,6 @@ export class ActivityModal extends Modal {
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: "Save", cls: "mod-cta" });
     save.addEventListener("click", async () => {
-      const totalExpense = expenseTotal.value.trim() ? Number(expenseTotal.value) : 0;
-      if (!Number.isFinite(totalExpense) || totalExpense < 0) {
-        expenseTotal.focus();
-        new Notice("Enter a non-negative expense total.");
-        return;
-      }
       const values = new Map<string, number>();
       for (const [property, input] of inputs) {
         const value = input.value.trim() ? Number(input.value) : 0;
@@ -249,7 +198,6 @@ export class ActivityModal extends Modal {
       save.disabled = true;
       try {
         await this.app.fileManager.processFrontMatter(this.file, (frontmatter) => {
-          frontmatter["🛒"] = totalExpense;
           for (const [property, value] of values) frontmatter[property] = value;
         });
         const tasksAdded = await this.appendPlannedTasks();
@@ -267,11 +215,11 @@ export class ActivityModal extends Modal {
     const planner = this.contentEl.createDiv({ cls: "obsidian-eve-progress-planner" });
     const items = progressPlanItems(this.app, this.coverField);
     if (!items.length) {
-      planner.createEl("p", { text: "No in-progress game, book, or anime notes were found.", cls: "obsidian-eve-muted" });
+      planner.createEl("p", { text: "No in-progress game or book notes were found.", cls: "obsidian-eve-muted" });
       return;
     }
     const list = planner.createDiv({ cls: "obsidian-eve-progress-plan-list" });
-    for (const type of ["game", "book", "anime"] as const) {
+    for (const type of ["game", "book"] as const) {
       const groupItems = items.filter((candidate) => candidate.type === type);
       if (!groupItems.length) continue;
       const group = list.createDiv({ cls: "obsidian-eve-progress-plan-group" });
@@ -307,17 +255,17 @@ export class ActivityModal extends Modal {
       if (!missing.length) return content;
       const taskHeading = /^##\s+📋\s+Tasks\s*$(?:\r?\n)?/im.exec(content);
       if (!taskHeading || taskHeading.index === undefined) {
-        return `${content.replace(/\s*$/, "")}${content.trim() ? "\n\n" : ""}## 📋 Tasks\n\n${missing.join("\n")}\n`;
+        return content.replace(/\s*$/, "") + (content.trim() ? "\n\n" : "") + "## 📋 Tasks\n\n" + missing.join("\n") + "\n";
       }
       const sectionStart = taskHeading.index + taskHeading[0].length;
       const nextHeading = /^##\s+/m.exec(content.slice(sectionStart));
       if (!nextHeading || nextHeading.index === undefined) {
-        return `${content.replace(/\s*$/, "")}\n\n${missing.join("\n")}\n`;
+        return content.replace(/\s*$/, "") + "\n\n" + missing.join("\n") + "\n";
       }
       const insertionPoint = sectionStart + nextHeading.index;
       const before = content.slice(0, insertionPoint).replace(/\s*$/, "");
       const after = content.slice(insertionPoint).replace(/^\s*/, "");
-      return `${before}\n\n${missing.join("\n")}\n\n${after}`;
+      return before + "\n\n" + missing.join("\n") + "\n\n" + after;
     });
     return added;
   }

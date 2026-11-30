@@ -70,10 +70,6 @@
   text-align: right;
 }
 
-#obsidian-eve-expense-total {
-  width: min(160px, 48vw);
-}
-
 .obsidian-eve-activity-actions {
   justify-content: flex-end;
   margin-top: 20px;

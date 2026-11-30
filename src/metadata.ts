@@ -43,6 +43,18 @@ type Game = {
   involved_companies?: { developer: boolean; company: { name: string; country?: number } }[];
 };
 
+type Country = {
+  code: string;
+  name: string;
+  numericCode?: string;
+};
+
+type RestCountry = {
+  cca2?: string;
+  ccn3?: string;
+  name?: { common?: string };
+};
+
 type WikidataSearchResponse = {
   search?: { id: string; label?: string }[];
 };
@@ -80,6 +92,7 @@ type GoogleBooksVolume = {
     title?: string;
     authors?: string[];
     publishedDate?: string;
+    industryIdentifiers?: { type?: string; identifier?: string }[];
     imageLinks?: { thumbnail?: string; smallThumbnail?: string };
   };
 };
@@ -98,16 +111,19 @@ type OpenLibraryBook = {
   author_name?: string[];
   first_publish_year?: number;
   cover_i?: number;
+  isbn?: string[];
 };
 
 const GAME_TYPE = "[[🎮]]";
 const ANIME_TYPE = "[[📺]]";
 const BOOK_TYPE = "[[📚]]";
-const COUNTRY: Record<number, string> = {
-  840: "[[🇺🇸 United States]]", 392: "[[🇯🇵 Japan]]", 826: "[[🇬🇧 United Kingdom]]",
-  276: "[[🇩🇪 Germany]]", 250: "[[🇫🇷 France]]", 124: "[[🇨🇦 Canada]]",
-  410: "[[🇰🇷 South Korea]]", 156: "[[🇨🇳 China]]", 158: "[[🇹🇼 Taiwan]]",
-  344: "[[🇭🇰 Hong Kong]]", 702: "[[🇸🇬 Singapore]]", 616: "[[🇵🇱 Poland]]"
+const COUNTRY_OPTIONS_FOLDER = "☁️ Infra/Options/Countries";
+const COUNTRY: Record<number, Country> = {
+  840: { code: "US", name: "United States" }, 392: { code: "JP", name: "Japan" }, 826: { code: "GB", name: "United Kingdom" },
+  276: { code: "DE", name: "Germany" }, 250: { code: "FR", name: "France" }, 124: { code: "CA", name: "Canada" },
+  410: { code: "KR", name: "South Korea" }, 156: { code: "CN", name: "China" }, 158: { code: "TW", name: "Taiwan" },
+  344: { code: "HK", name: "Hong Kong" }, 702: { code: "SG", name: "Singapore" }, 616: { code: "PL", name: "Poland" },
+  528: { code: "NL", name: "Netherlands" }
 };
 const ANIME_COUNTRY: Record<string, string> = {
   JP: "[[🇯🇵 Japan]]", CN: "[[🇨🇳 China]]", KR: "[[🇰🇷 South Korea]]",
@@ -124,6 +140,12 @@ function first(value: unknown): string | undefined {
 
 function wiki(value: string): string { return `[[${value.trim()}]]`; }
 
+function countryFlag(countryCode: string): string {
+  return [...countryCode.toUpperCase()]
+    .map((letter) => String.fromCodePoint(0x1F1A5 + letter.charCodeAt(0)))
+    .join("");
+}
+
 function normalizedTitle(value: string): string {
   return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
@@ -138,6 +160,12 @@ function bookDate(value: string | undefined): string | undefined {
     : `${year}-${month}-${day}`;
 }
 
+function preferredIsbn(values: string[]): string | undefined {
+  return values
+    .map((value) => value.replace(/[^0-9]/g, ""))
+    .find((value) => /^\d{13}$/.test(value));
+}
+
 class ChoiceModal<T extends { label: string; description?: string }> extends FuzzySuggestModal<T> {
   constructor(app: App, private items: T[], private choose: (item: T) => void, placeholder: string) {
     super(app); this.setPlaceholder(placeholder);
@@ -148,6 +176,8 @@ class ChoiceModal<T extends { label: string; description?: string }> extends Fuz
 }
 
 export class MetadataFiller {
+  private countries: Promise<Country[]> | null = null;
+
   constructor(
     private app: App,
     private getSettings: () => MetadataSettings,
@@ -186,6 +216,7 @@ export class MetadataFiller {
       const openLibrary = await this.searchOpenLibraryBooks(candidate.label, candidate.authors.join(", "));
       const matchingBook = openLibrary.find((book) => normalizedTitle(book.label) === normalizedTitle(candidate.label)) ?? openLibrary[0];
       if (matchingBook?.fields.cover && !fields.cover) fields.cover = matchingBook.fields.cover;
+      if (matchingBook?.fields.isbn && !fields.isbn) fields.isbn = matchingBook.fields.isbn;
     } catch (error) {
       console.warn(`Could not find a cover for "${candidate.label}" on Open Library.`, error);
     }
@@ -252,6 +283,8 @@ export class MetadataFiller {
         if (authors.length) fields.author = authors.map(wiki);
         const released = bookDate(info.publishedDate);
         if (released) fields.released = released;
+        const isbn = preferredIsbn((info.industryIdentifiers ?? []).map((identifier) => identifier.identifier ?? ""));
+        if (isbn) fields.isbn = isbn;
         const cover = info.imageLinks?.thumbnail ?? info.imageLinks?.smallThumbnail;
         if (cover) fields.cover = cover.replace(/^http:/, "https:");
         return [{
@@ -271,7 +304,11 @@ export class MetadataFiller {
   }
 
   private async searchOpenLibraryBooks(title: string, author?: string): Promise<GoogleBooksCandidate[]> {
-    const params = new URLSearchParams({ title, limit: "10" });
+    const params = new URLSearchParams({
+      title,
+      limit: "10",
+      fields: "key,title,author_name,first_publish_year,cover_i,isbn"
+    });
     if (author) params.set("author", author);
     const response = await requestUrl({
       url: `https://openlibrary.org/search.json?${params.toString()}`,
@@ -284,6 +321,8 @@ export class MetadataFiller {
       const authors = [...new Set(book.author_name ?? [])];
       if (authors.length) fields.author = authors.map(wiki);
       if (Number.isSafeInteger(book.first_publish_year)) fields.released = `${book.first_publish_year}-01-01`;
+      const isbn = preferredIsbn(book.isbn ?? []);
+      if (isbn) fields.isbn = isbn;
       if (Number.isSafeInteger(book.cover_i)) fields.cover = `https://covers.openlibrary.org/b/id/${book.cover_i}-L.jpg`;
       return [{
         id: book.key,
@@ -338,17 +377,65 @@ export class MetadataFiller {
     const studios = [...new Set(relevant.map((company) => company.company?.name).filter(Boolean))] as string[];
     if (studios.length) fields.studio = studios.map(wiki);
     const country = relevant.find((company) => company.company?.country)?.company.country;
-    if (country && COUNTRY[country]) fields.origin = COUNTRY[country];
     const platforms = [...new Set((game.platforms ?? []).map((platform) => this.platform(platform.name)).filter(Boolean))] as string[];
     if (platforms.length) fields.platform = platforms.map(wiki);
     const series = game.collection?.name ?? game.franchises?.[0]?.name;
     if (series) fields.series = [wiki(series)];
     if (game.first_release_date) fields.released = new Date(game.first_release_date * 1000).toISOString().slice(0, 10);
     if (game.cover?.image_id) fields.cover = `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${game.cover.image_id}.jpg`;
-    fields.aliases = [this.getSettings().aliasesInTraditionalChinese
+    const preferredAlias = this.getSettings().aliasesInTraditionalChinese
       ? await this.traditionalChineseGameAlias(game.name)
-      : game.name];
+      : game.name;
+    fields.aliases = [preferredAlias];
+    if (country) {
+      const origin = await this.gameCountryOrigin(country);
+      if (origin) fields.origin = origin;
+    }
     await this.applyEmptyFields(file, fields, `Matched "${game.name}"`);
+    if (this.getSettings().aliasesInTraditionalChinese) {
+      await this.applyPreferredGameAlias(file, preferredAlias);
+    }
+  }
+
+  private async applyPreferredGameAlias(file: TFile, alias: string): Promise<void> {
+    let updated = false;
+    await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
+      const aliases = Array.isArray(frontmatter.aliases) ? frontmatter.aliases : [frontmatter.aliases];
+      if (aliases.length === 1 && aliases[0] !== alias) {
+        frontmatter.aliases = [alias];
+        updated = true;
+      }
+    });
+    if (updated) new Notice("Updated aliases to the preferred Traditional Chinese title.");
+  }
+
+  private async gameCountryOrigin(countryId: number): Promise<string | undefined> {
+    const country = COUNTRY[countryId] ?? await this.countryFromIsoNumber(countryId);
+    if (!country) return undefined;
+    const countryNoteName = countryFlag(country.code) + " " + country.name;
+    const countryNotePath = COUNTRY_OPTIONS_FOLDER + "/" + countryNoteName + ".md";
+    if (!this.app.vault.getAbstractFileByPath(countryNotePath)) {
+      await this.app.vault.create(countryNotePath, "");
+    }
+    return wiki(countryNoteName);
+  }
+
+  private async countryFromIsoNumber(countryId: number): Promise<Country | undefined> {
+    if (!this.countries) {
+      this.countries = requestUrl({
+        url: "https://restcountries.com/v3.1/all?fields=cca2,ccn3,name",
+        method: "GET"
+      }).then((response) => (response.json as RestCountry[])
+        .flatMap((country) => country.cca2 && country.ccn3 && country.name?.common
+          ? [{ code: country.cca2, name: country.name.common, numericCode: country.ccn3 }]
+          : [])
+      ).catch((error) => {
+        console.warn("Could not load country metadata.", error);
+        return [];
+      });
+    }
+    const numericCode = String(countryId).padStart(3, "0");
+    return (await this.countries).find((country) => country.numericCode === numericCode);
   }
 
   /**
@@ -379,7 +466,7 @@ export class MetadataFiller {
         action: "wbgetentities",
         ids: match.id,
         props: "labels",
-        languages: "zh-hant|zh-tw|zh-hk|zh",
+        languages: "zh-hk|zh-tw|zh",
         format: "json",
         origin: "*"
       });
@@ -388,10 +475,12 @@ export class MetadataFiller {
         method: "GET"
       });
       const labels = (entity.json as WikidataEntityResponse).entities?.[match.id]?.labels ?? {};
-      const localized = ["zh-hant", "zh-tw", "zh-hk", "zh"]
-        .map((language) => labels[language]?.value?.trim())
-        .find((value): value is string => Boolean(value));
-      return localized ?? toTraditional(name);
+      const hongKongTitle = labels["zh-hk"]?.value?.trim();
+      if (hongKongTitle) return hongKongTitle;
+      const taiwanTitle = labels["zh-tw"]?.value?.trim();
+      if (taiwanTitle) return taiwanTitle;
+      const mainlandTitle = labels.zh?.value?.trim();
+      return mainlandTitle ? toTraditional(mainlandTitle) : toTraditional(name);
     } catch (error) {
       console.warn(`Could not find a Traditional Chinese title for "${name}".`, error);
       return toTraditional(name);

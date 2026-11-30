@@ -6,7 +6,9 @@ import {
   PluginSettingTab,
   Setting,
   TFile,
-  normalizePath
+  getFrontMatterInfo,
+  normalizePath,
+  parseYaml
 } from "obsidian";
 import {
   ActivityModal,
@@ -25,10 +27,14 @@ import {
 } from "./metadata";
 import { ProgressTracker } from "./progress";
 import { registerDailyTaskFormatting } from "./daily-tasks";
+import { PropertyHistoryCleaner } from "./property-cleanup";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 const SHOW_DELAY_MS = 250;
 const HIDE_DELAY_MS = 120;
+const TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infra/Templates/💬 Topic.md";
+const ROOT_NOTE_TARGET_FOLDER = "🍵 Mindset/Nouns";
+const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Questions"]);
 
 interface FolderMapping {
   noteFolder: string;
@@ -93,17 +99,23 @@ export default class ObsidianEvePlugin extends Plugin {
     this.installHoverPreview();
     registerDailyTaskFormatting(this, this.app);
 
-    this.addRibbonIcon("folder-cog", "Organize vault files", () => void this.organizeFiles());
     this.addCommand({
       id: "organize-vault-files",
       name: "Organize vault files",
       callback: () => void this.organizeFiles()
     });
+    this.addRibbonIcon("folder-cog", "Organize vault files", () => void this.organizeFiles());
+    const propertyHistoryCleaner = new PropertyHistoryCleaner(this.app);
+    this.addCommand({
+      id: "clean-unused-property-history",
+      name: "Organizer: clean unused property history",
+      callback: () => void propertyHistoryCleaner.open()
+    });
     this.progressTracker = new ProgressTracker(this.app);
-    this.addRibbonIcon("pie-chart", "Plan daily progress or update note progress", () => this.openContextualProgress());
+    this.addRibbonIcon("pie-chart", "Open progress tracker", () => this.openContextualProgress());
     this.addCommand({
       id: "log-activity-time",
-      name: "Plan and log daily progress",
+      name: "Open progress tracker",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
@@ -145,6 +157,11 @@ export default class ObsidianEvePlugin extends Plugin {
     const activity = normalizeActivitySettings(source.activities ? source : activityLegacy);
     const hasMetadataSettings = Object.prototype.hasOwnProperty.call(source, "twitchClientId");
     const metadata = normalizeMetadataSettings(hasMetadataSettings ? source : metadataLegacy);
+    const configuredQuestionTarget = typeof source.questionNoteTargetFolder === "string"
+      ? source.questionNoteTargetFolder
+      : organizerDefaults.questionNoteTargetFolder;
+    const needsQuestionTargetMigration = (configuredQuestionTarget === "" || LEGACY_QUESTION_NOTE_TARGET_FOLDERS.has(configuredQuestionTarget))
+      && !LEGACY_QUESTION_NOTE_TARGET_FOLDERS.has(organizerDefaults.questionNoteTargetFolder);
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...organizerDefaults,
@@ -153,17 +170,17 @@ export default class ObsidianEvePlugin extends Plugin {
       noteRelationMappings: this.normalizeRelationMappings(
         Array.isArray(source.noteRelationMappings) ? source.noteRelationMappings : organizerDefaults.noteRelationMappings
       ),
-      questionNoteTargetFolder: typeof source.questionNoteTargetFolder === "string"
-        ? source.questionNoteTargetFolder
-        : organizerDefaults.questionNoteTargetFolder,
+      questionNoteTargetFolder: needsQuestionTargetMigration
+        ? organizerDefaults.questionNoteTargetFolder
+        : configuredQuestionTarget,
       ...activity,
       ...metadata
     };
     const needsActivityMigration = !Array.isArray(saved?.activities) && activityLegacy !== null;
     const needsActivityRemoval = Array.isArray(source.activities)
-      && source.activities.some((activity) => activity?.property === "📚" || activity?.property === "🎮" || activity?.property === "💻");
+      && source.activities.some((activity) => activity?.property === "📚" || activity?.property === "🎮" || activity?.property === "📺" || activity?.property === "💻");
     const needsMetadataMigration = !hasMetadataSettings && metadataLegacy !== null;
-    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration) await this.saveSettings();
+    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsQuestionTargetMigration) await this.saveSettings();
   }
 
   private async loadLegacyOrganizerSettings(): Promise<Partial<ObsidianEveSettings> | null> {
@@ -241,7 +258,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private openContextualProgress(): void {
     const file = this.app.workspace.getActiveFile();
     if (!(file instanceof TFile)) {
-      new Notice("Open a daily note, game, book, or anime note first.");
+      new Notice("Open a daily note, game, or book note first.");
       return;
     }
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
@@ -391,6 +408,7 @@ export default class ObsidianEvePlugin extends Plugin {
     const errors: string[] = [];
     await this.organizeQuestionRootNotes(markdownFiles, moves, errors);
     await this.organizeReferencedRootNotes(markdownFiles, moves, errors);
+    await this.organizeRemainingRootNotes(markdownFiles, moves, errors);
     await this.organizeCoverImages(markdownFiles, moves, errors);
 
     const detail = moves.length ? `\n${moves.map((move) => `• ${move}`).join("\n")}` : "";
@@ -403,6 +421,37 @@ export default class ObsidianEvePlugin extends Plugin {
     if (!targetFolder) return;
     for (const file of files.filter((item) => !item.path.includes("/") && item.basename.endsWith("?"))) {
       await this.moveFile(file, targetFolder, moves, errors);
+      if (file.parent?.path === targetFolder) await this.insertTopicTemplate(file, errors);
+    }
+  }
+
+  private async insertTopicTemplate(file: TFile, errors: string[]): Promise<void> {
+    try {
+      const template = this.app.vault.getAbstractFileByPath(TOPIC_NOTE_TEMPLATE_PATH);
+      if (!(template instanceof TFile)) {
+        errors.push(`${file.path}: topic template ${TOPIC_NOTE_TEMPLATE_PATH} was not found.`);
+        return;
+      }
+      const templateContent = await this.app.vault.read(template);
+      const templateInfo = getFrontMatterInfo(templateContent);
+      if (templateInfo.exists) {
+        const templateFrontmatter = parseYaml(templateInfo.frontmatter);
+        if (templateFrontmatter && typeof templateFrontmatter === "object" && !Array.isArray(templateFrontmatter)) {
+          await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
+            for (const [key, value] of Object.entries(templateFrontmatter)) {
+              if (frontmatter[key] === undefined) frontmatter[key] = value;
+            }
+          });
+        }
+      }
+      const templateBody = templateContent.slice(templateInfo.contentStart).trim();
+      if (!templateBody) return;
+      await this.app.vault.process(file, (content) => {
+        const separator = content.trim() ? "\n\n" : "";
+        return `${content.replace(/\s*$/, "")}${separator}${templateBody}\n`;
+      });
+    } catch (error) {
+      errors.push(`${file.path}: could not insert topic template: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -422,6 +471,12 @@ export default class ObsidianEvePlugin extends Plugin {
         });
         if (referenced) await this.moveFile(rootNote, targetFolder, moves, errors);
       }
+    }
+  }
+
+  private async organizeRemainingRootNotes(files: TFile[], moves: string[], errors: string[]): Promise<void> {
+    for (const file of files.filter((item) => !item.path.includes("/") && !item.basename.endsWith("?"))) {
+      await this.moveFile(file, ROOT_NOTE_TARGET_FOLDER, moves, errors);
     }
   }
 
@@ -473,6 +528,8 @@ export default class ObsidianEvePlugin extends Plugin {
 }
 
 class ObsidianEveSettingTab extends PluginSettingTab {
+  private page: "main" | "organizer" | "metadata" = "main";
+
   constructor(app: App, private plugin: ObsidianEvePlugin) {
     super(app, plugin);
   }
@@ -480,12 +537,46 @@ class ObsidianEveSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "Obsidian Manager settings" });
-    containerEl.createEl("p", { text: "Manage cover-image and related root-note routing. Character formatting is intentionally not included." });
+    if (this.page === "main") {
+      this.renderMainMenu(containerEl);
+      return;
+    }
+    this.renderSubmenuHeader(containerEl, this.page === "organizer" ? "Organizer" : "Metadata filling");
+    if (this.page === "organizer") this.renderOrganizerSettings(containerEl);
+    else this.renderMetadataSettings(containerEl);
+  }
 
+  private renderMainMenu(containerEl: HTMLElement): void {
+    containerEl.createEl("h2", { text: "Manager" });
+    this.addSubmenuButton(containerEl, "Organizer", "organizer");
+    this.addSubmenuButton(containerEl, "Metadata filling", "metadata");
+  }
+
+  private addSubmenuButton(
+    containerEl: HTMLElement,
+    name: string,
+    page: "organizer" | "metadata"
+  ): void {
+    new Setting(containerEl)
+      .setName(name)
+      .addButton((button) => button.setButtonText(">").setTooltip(`Open ${name}`).onClick(() => {
+        this.page = page;
+        this.display();
+      }));
+  }
+
+  private renderSubmenuHeader(containerEl: HTMLElement, name: string): void {
+    new Setting(containerEl)
+      .setName(name)
+      .addButton((button) => button.setButtonText("← Back").onClick(() => {
+        this.page = "main";
+        this.display();
+      }));
+  }
+
+  private renderOrganizerSettings(containerEl: HTMLElement): void {
     new Setting(containerEl)
       .setName("Cover property")
-      .setDesc("The frontmatter property that contains a note cover.")
       .addText((text) => text.setValue(this.plugin.settings.coverField).onChange(async (value) => {
         this.plugin.settings.coverField = value.trim() || "cover";
         await this.plugin.saveSettings();
@@ -493,7 +584,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Image source folder")
-      .setDesc("Only cover images in this folder are moved; leave blank for the vault root.")
       .addText((text) => text.setValue(this.plugin.settings.imagesSourceFolder).onChange(async (value) => {
         this.plugin.settings.imagesSourceFolder = value.trim();
         await this.plugin.saveSettings();
@@ -501,7 +591,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
 
     this.renderFolderMappings(containerEl);
     this.renderRelationMappings(containerEl);
-    this.renderMetadataSettings(containerEl);
   }
 
   private renderFolderMappings(containerEl: HTMLElement): void {
@@ -525,7 +614,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
 
   private renderRelationMappings(containerEl: HTMLElement): void {
     containerEl.createEl("h3", { text: "Related root-note rules" });
-    containerEl.createEl("p", { text: "Moves root-level notes when another note links to them through the specified property." });
     for (const [index, mapping] of this.plugin.settings.noteRelationMappings.entries()) {
       new Setting(containerEl)
         .addText((text) => text.setPlaceholder("Property, e.g. studio").setValue(mapping.property).onChange(async (value) => {
@@ -543,16 +631,14 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     }));
 
     new Setting(containerEl)
-      .setName("Question-note target folder")
-      .setDesc("Moves root-level Markdown notes whose filename ends with ? to this folder.")
-      .addText((text) => text.setPlaceholder("Questions").setValue(this.plugin.settings.questionNoteTargetFolder).onChange(async (value) => {
+      .setName("Topic-note target folder")
+      .addText((text) => text.setPlaceholder("Topics").setValue(this.plugin.settings.questionNoteTargetFolder).onChange(async (value) => {
         this.plugin.settings.questionNoteTargetFolder = value.trim(); await this.plugin.saveSettings();
       }));
   }
 
   private renderMetadataSettings(containerEl: HTMLElement): void {
     containerEl.createEl("h3", { text: "Metadata filling" });
-    containerEl.createEl("p", { text: "IGDB credentials are stored only in this vault's local data.json and are never included in the plugin source." });
     new Setting(containerEl)
       .setName("IGDB Client ID")
       .addText((text) => text.setValue(this.plugin.settings.twitchClientId).onChange(async (value) => {
@@ -580,7 +666,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       }));
     new Setting(containerEl)
       .setName("Use Traditional Chinese for aliases")
-      .setDesc("Use the game's Traditional Chinese title when available; otherwise convert Simplified Chinese characters.")
       .addToggle((toggle) => toggle.setValue(this.plugin.settings.aliasesInTraditionalChinese).onChange(async (value) => {
         this.plugin.settings.aliasesInTraditionalChinese = value;
         await this.plugin.saveSettings();
