@@ -16,7 +16,7 @@ interface ProgressPlanItem {
   file: TFile;
   title: string;
   emoji: string;
-  type: "game" | "book";
+  type: "game" | "book" | "anime";
   unit: string;
   next: number;
   total: number;
@@ -86,13 +86,14 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
       if (!isInProgressStatus(frontmatter)) return [];
       const types = frontmatterValues(frontmatter.type);
+      const isAnime = types.includes("📺") || types.some((type) => /^anime$/i.test(type));
       const isBook = types.includes("📚") || types.some((type) => /^book$/i.test(type));
       const isGame = types.includes("🎮") || types.some((type) => /^game$/i.test(type));
-      if (!isGame && !isBook) return [];
-      const type: ProgressPlanItem["type"] = isGame ? "game" : "book";
-      const emoji = type === "game" ? "🎮" : "📚";
-      const unit = "Ch.";
-      const totalValue = frontmatter.chapters;
+      if (!isGame && !isBook && !isAnime) return [];
+      const type: ProgressPlanItem["type"] = isGame ? "game" : isBook ? "book" : "anime";
+      const emoji = type === "game" ? "🎮" : type === "book" ? "📚" : "📺";
+      const unit = type === "anime" ? "Ep." : "Ch.";
+      const totalValue = type === "anime" ? frontmatter.episodes : frontmatter.chapters;
       const total = nonNegativeInteger(totalValue);
       const progress = nonNegativeInteger(frontmatter.progress);
       return [{
@@ -108,13 +109,14 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       }];
     })
     .sort((left, right) => {
-      const typeOrder = { game: 0, book: 1 };
+      const typeOrder = { game: 0, book: 1, anime: 2 };
       return typeOrder[left.type] - typeOrder[right.type] || left.title.localeCompare(right.title);
     });
 }
 
 function progressTask(item: ProgressPlanItem): string {
-  return `- [ ] ${item.emoji} [[${item.file.basename}]] ${item.unit} ${item.next}`;
+  const action = item.type === "game" ? "Play" : item.type === "book" ? "Read" : "Watch";
+  return `- [ ] ${item.emoji} ${action} [[${item.file.basename}]] ${item.unit} ${item.next}`;
 }
 
 export function normalizeActivitySettings(source: Partial<ActivitySettings> | null | undefined): ActivitySettings {
@@ -143,69 +145,32 @@ export function normalizeActivitySettings(source: Partial<ActivitySettings> | nu
 }
 
 export class ActivityModal extends Modal {
-  private readonly values: Map<string, number>;
   private readonly plannedProgress = new Map<string, ProgressPlanItem>();
 
   constructor(
     app: App,
     private readonly file: TFile,
-    private readonly frontmatter: Record<string, unknown>,
-    private readonly settings: ActivitySettings,
     private readonly coverField: string
   ) {
     super(app);
-    this.values = new Map(settings.activities.map((activity) => [activity.property, readMinutes(this.frontmatter[activity.property]) ]));
   }
 
   onOpen(): void {
     this.modalEl.addClass("obsidian-eve-activity-modal");
     this.contentEl.createEl("h2", { text: this.file.basename, cls: "obsidian-eve-daily-log-date" });
     this.renderProgressPlanner();
-
-    const inputs = new Map<string, HTMLInputElement>();
-
-    this.settings.activities.forEach((activity, index) => {
-      const row = this.contentEl.createDiv({ cls: "obsidian-eve-activity-row" });
-      row.createEl("label", { text: activity.emoji, attr: { for: `obsidian-eve-activity-${index}`, "aria-label": activity.label } });
-      const controls = row.createDiv({ cls: "obsidian-eve-activity-controls" });
-      const decrement = controls.createEl("button", { text: `−${this.settings.stepMinutes}m`, attr: { type: "button" } });
-      const input = controls.createEl("input", { type: "number", attr: { id: `obsidian-eve-activity-${index}`, min: "0", step: "1" } });
-      input.value = String(this.values.get(activity.property) ?? 0);
-      const increment = controls.createEl("button", { text: `+${this.settings.stepMinutes}m`, attr: { type: "button" } });
-      const adjust = (delta: number) => {
-        const value = Number(input.value);
-        input.value = String(Math.max(0, (Number.isSafeInteger(value) ? value : 0) + delta));
-      };
-      decrement.addEventListener("click", () => adjust(-this.settings.stepMinutes));
-      increment.addEventListener("click", () => adjust(this.settings.stepMinutes));
-      inputs.set(activity.property, input);
-    });
-
     const actions = this.contentEl.createDiv({ cls: "obsidian-eve-activity-actions" });
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: "Save", cls: "mod-cta" });
     save.addEventListener("click", async () => {
-      const values = new Map<string, number>();
-      for (const [property, input] of inputs) {
-        const value = input.value.trim() ? Number(input.value) : 0;
-        if (!Number.isSafeInteger(value) || value < 0) {
-          input.focus();
-          new Notice("Enter a non-negative whole number of minutes for each activity.");
-          return;
-        }
-        values.set(property, value);
-      }
       save.disabled = true;
       try {
-        await this.app.fileManager.processFrontMatter(this.file, (frontmatter) => {
-          for (const [property, value] of values) frontmatter[property] = value;
-        });
         const tasksAdded = await this.appendPlannedTasks();
         new Notice(tasksAdded ? `Daily plan saved with ${tasksAdded} task(s).` : "Daily plan saved.");
         this.close();
       } catch (error) {
         console.error(error);
-        new Notice("Could not save activity time.");
+        new Notice("Could not save the daily plan.");
         save.disabled = false;
       }
     });
@@ -215,11 +180,11 @@ export class ActivityModal extends Modal {
     const planner = this.contentEl.createDiv({ cls: "obsidian-eve-progress-planner" });
     const items = progressPlanItems(this.app, this.coverField);
     if (!items.length) {
-      planner.createEl("p", { text: "No in-progress game or book notes were found.", cls: "obsidian-eve-muted" });
+      planner.createEl("p", { text: "No in-progress game, book, or anime notes were found.", cls: "obsidian-eve-muted" });
       return;
     }
     const list = planner.createDiv({ cls: "obsidian-eve-progress-plan-list" });
-    for (const type of ["game", "book"] as const) {
+    for (const type of ["game", "book", "anime"] as const) {
       const groupItems = items.filter((candidate) => candidate.type === type);
       if (!groupItems.length) continue;
       const group = list.createDiv({ cls: "obsidian-eve-progress-plan-group" });

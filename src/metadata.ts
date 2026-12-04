@@ -1,11 +1,14 @@
 import { App, FuzzySuggestModal, Notice, requestUrl, TFile } from "obsidian";
 import { Converter } from "opencc-js";
+import { resolveSeriesNoteName, SERIES_OPTIONS_FOLDER } from "./series-reference";
+import { TMDBClient, TMDBMovieCandidate, TMDBMovieDetails } from "./tmdb";
 
 const toTraditional = Converter({ from: "cn", to: "t" });
 
 export interface MetadataSettings {
   twitchClientId: string;
   twitchClientSecret: string;
+  tmdbApiKey: string;
   accessToken: string;
   tokenExpiresAt: number;
   alwaysAskWhenMultiple: boolean;
@@ -15,6 +18,7 @@ export interface MetadataSettings {
 export const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
   twitchClientId: "",
   twitchClientSecret: "",
+  tmdbApiKey: "",
   accessToken: "",
   tokenExpiresAt: 0,
   alwaysAskWhenMultiple: true,
@@ -25,6 +29,7 @@ export function normalizeMetadataSettings(source: Partial<MetadataSettings> | nu
   return {
     twitchClientId: typeof source?.twitchClientId === "string" ? source.twitchClientId : "",
     twitchClientSecret: typeof source?.twitchClientSecret === "string" ? source.twitchClientSecret : "",
+    tmdbApiKey: typeof source?.tmdbApiKey === "string" ? source.tmdbApiKey : "",
     accessToken: typeof source?.accessToken === "string" ? source.accessToken : "",
     tokenExpiresAt: Number.isFinite(source?.tokenExpiresAt) ? source!.tokenExpiresAt! : 0,
     alwaysAskWhenMultiple: source?.alwaysAskWhenMultiple !== false,
@@ -62,8 +67,13 @@ type WikidataSearchResponse = {
 type WikidataEntityResponse = {
   entities?: Record<string, {
     labels?: Record<string, { value?: string }>;
-    claims?: Record<string, Array<{ mainsnak?: { datavalue?: { value?: unknown } } }>>;
+    claims?: Record<string, WikidataClaim[]>;
   }>;
+};
+
+type WikidataClaim = {
+  mainsnak?: { datavalue?: { value?: unknown } };
+  qualifiers?: Record<string, Array<{ datavalue?: { value?: unknown } }>>;
 };
 
 type Anime = {
@@ -117,6 +127,7 @@ type OpenLibraryBook = {
 const GAME_TYPE = "[[🎮]]";
 const ANIME_TYPE = "[[📺]]";
 const BOOK_TYPE = "[[📚]]";
+const MOVIE_TYPE = "[[🎬]]";
 const COUNTRY_OPTIONS_FOLDER = "☁️ Infra/Options/Countries";
 const COUNTRY: Record<number, Country> = {
   840: { code: "US", name: "United States" }, 392: { code: "JP", name: "Japan" }, 826: { code: "GB", name: "United Kingdom" },
@@ -146,6 +157,11 @@ function countryFlag(countryCode: string): string {
     .join("");
 }
 
+function countryWikiLink(name: string): string {
+  const country = Object.values(COUNTRY).find((item) => item.name === name);
+  return wiki(country ? `${countryFlag(country.code)} ${country.name}` : name);
+}
+
 function normalizedTitle(value: string): string {
   return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
@@ -166,6 +182,23 @@ function preferredIsbn(values: string[]): string | undefined {
     .find((value) => /^\d{13}$/.test(value));
 }
 
+function hasEndDate(claim: WikidataClaim): boolean {
+  return (claim.qualifiers?.P582 ?? []).some((qualifier) => {
+    const value = qualifier.datavalue?.value;
+    if (typeof value === "string") return value.trim().length > 0;
+    return Boolean(value && typeof value === "object" && "time" in value
+      && typeof value.time === "string" && value.time.trim().length > 0);
+  });
+}
+
+function countryIdsFromCitizenshipClaims(claims: WikidataClaim[]): string[] {
+  const activeClaims = claims.filter((claim) => !hasEndDate(claim));
+  const relevantClaims = activeClaims.length ? activeClaims : claims;
+  return relevantClaims
+    .map((claim) => (claim.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id)
+    .filter((countryId): countryId is string => Boolean(countryId));
+}
+
 class ChoiceModal<T extends { label: string; description?: string }> extends FuzzySuggestModal<T> {
   constructor(app: App, private items: T[], private choose: (item: T) => void, placeholder: string) {
     super(app); this.setPlaceholder(placeholder);
@@ -177,12 +210,15 @@ class ChoiceModal<T extends { label: string; description?: string }> extends Fuz
 
 export class MetadataFiller {
   private countries: Promise<Country[]> | null = null;
+  private tmdb: TMDBClient;
 
   constructor(
     private app: App,
     private getSettings: () => MetadataSettings,
     private saveSettings: () => Promise<void>
-  ) {}
+  ) {
+    this.tmdb = new TMDBClient(() => this.getSettings().tmdbApiKey);
+  }
 
   async fill(file: TFile): Promise<void> {
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
@@ -193,7 +229,46 @@ export class MetadataFiller {
     if (type === GAME_TYPE || typeId === "🎮") return void await this.fillGame(file, title);
     if (type === ANIME_TYPE || typeId === "📺") return void await this.fillAnime(file, title);
     if (type === BOOK_TYPE || typeId === "📚") return void await this.fillBook(file, title);
-    new Notice(`Unsupported note type. Use ${GAME_TYPE} for games, ${ANIME_TYPE} for anime, or ${BOOK_TYPE} for books.`);
+    if (type === MOVIE_TYPE || typeId === "🎬") return void await this.fillMovie(file, title);
+    new Notice(`Unsupported note type. Use ${GAME_TYPE} for games, ${ANIME_TYPE} for anime, ${BOOK_TYPE} for books, or ${MOVIE_TYPE} for movies.`);
+  }
+
+  private async fillMovie(file: TFile, title: string): Promise<void> {
+    const notice = new Notice(`Searching TMDB for "${title}"…`, 0);
+    try {
+      const movies = await this.tmdb.searchMovies(title);
+      notice.hide();
+      if (!movies.length) return void new Notice(`No movie matching "${title}" was found on TMDB.`);
+      const choose = (movie: TMDBMovieCandidate) => void this.applyMovie(file, movie);
+      if (movies.length === 1 || !this.getSettings().alwaysAskWhenMultiple) choose(movies[0]);
+      else new ChoiceModal(this.app, movies, choose, "Choose the correct movie…").open();
+    } catch (error) {
+      notice.hide();
+      console.error(error);
+      new Notice(`TMDB query failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async applyMovie(file: TFile, movie: TMDBMovieCandidate): Promise<void> {
+    const notice = new Notice("Fetching TMDB details…", 0);
+    try {
+      const details = await this.tmdb.getMovieDetails(movie.id);
+      notice.hide();
+      const fields: Record<string, unknown> = {};
+      const origin = await this.movieCountryOrigin(details);
+      if (origin) fields.origin = origin;
+      if (details.directors?.length) fields.director = details.directors.map(wiki);
+      const series = details.series ? this.seriesReference(details.series) : undefined;
+      if (series) fields.series = series;
+      if (details.released) fields.released = details.released;
+      if (details.cover) fields.cover = details.cover;
+      if (details.aliases?.length) fields.aliases = details.aliases;
+      await this.applyEmptyFields(file, fields, `Matched "${movie.label}"`);
+    } catch (error) {
+      notice.hide();
+      console.error(error);
+      new Notice(`Could not load movie details: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private async fillBook(file: TFile, title: string): Promise<void> {
@@ -237,9 +312,9 @@ export class MetadataFiller {
       method: "GET"
     });
     const authorEntities = (authorResponse.json as WikidataEntityResponse).entities ?? {};
-    const countryIds = [...new Set(authorIds.flatMap((id) => (authorEntities[id]?.claims?.P27 ?? [])
-      .map((claim) => (claim.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id)
-      .filter((countryId): countryId is string => Boolean(countryId))))];
+    const countryIds = [...new Set(authorIds.flatMap((id) =>
+      countryIdsFromCitizenshipClaims(authorEntities[id]?.claims?.P27 ?? [])
+    ))];
     if (!countryIds.length) return undefined;
     const countryResponse = await requestUrl({
       url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbgetentities", ids: countryIds.join("|"), props: "labels", languages: "en", format: "json", origin: "*" }).toString()}`,
@@ -247,7 +322,7 @@ export class MetadataFiller {
     });
     const countries = (countryResponse.json as WikidataEntityResponse).entities ?? {};
     const labels = countryIds.map((id) => countries[id]?.labels?.en?.value?.trim()).filter((label): label is string => Boolean(label));
-    return labels.length ? [...new Set(labels)].map(wiki).join(", ") : undefined;
+    return labels.length ? [...new Set(labels)].map(countryWikiLink).join(", ") : undefined;
   }
 
   private async findWikidataAuthor(name: string): Promise<string | undefined> {
@@ -380,7 +455,8 @@ export class MetadataFiller {
     const platforms = [...new Set((game.platforms ?? []).map((platform) => this.platform(platform.name)).filter(Boolean))] as string[];
     if (platforms.length) fields.platform = platforms.map(wiki);
     const series = game.collection?.name ?? game.franchises?.[0]?.name;
-    if (series) fields.series = [wiki(series)];
+    const seriesReference = series ? this.seriesReference(series) : undefined;
+    if (seriesReference) fields.series = [seriesReference];
     if (game.first_release_date) fields.released = new Date(game.first_release_date * 1000).toISOString().slice(0, 10);
     if (game.cover?.image_id) fields.cover = `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${game.cover.image_id}.jpg`;
     const preferredAlias = this.getSettings().aliasesInTraditionalChinese
@@ -411,7 +487,24 @@ export class MetadataFiller {
 
   private async gameCountryOrigin(countryId: number): Promise<string | undefined> {
     const country = COUNTRY[countryId] ?? await this.countryFromIsoNumber(countryId);
-    if (!country) return undefined;
+    return country ? await this.createCountryOrigin(country) : undefined;
+  }
+
+  private async movieCountryOrigin(movie: TMDBMovieDetails): Promise<string | undefined> {
+    if (!movie.originCountryCode) return undefined;
+    const country = Object.values(COUNTRY).find((item) => item.code === movie.originCountryCode)
+      ?? (movie.originCountryName ? { code: movie.originCountryCode, name: movie.originCountryName } : undefined);
+    return country ? await this.createCountryOrigin(country) : undefined;
+  }
+
+  private seriesReference(series: string): string | undefined {
+    const noteName = resolveSeriesNoteName(series, this.app.vault.getFiles()
+      .filter((file) => file.extension === "md" && file.path.startsWith(`${SERIES_OPTIONS_FOLDER}/`))
+      .map((file) => file.basename));
+    return noteName ? wiki(noteName) : undefined;
+  }
+
+  private async createCountryOrigin(country: Country): Promise<string> {
     const countryNoteName = countryFlag(country.code) + " " + country.name;
     const countryNotePath = COUNTRY_OPTIONS_FOLDER + "/" + countryNoteName + ".md";
     if (!this.app.vault.getAbstractFileByPath(countryNotePath)) {

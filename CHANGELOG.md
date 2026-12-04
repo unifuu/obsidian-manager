@@ -2,10 +2,23 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.12
+
+- Added the next chapter or episode number to daily planned progress tasks.
+- Added configurable, file-backed character conversion rules with built-in protection for Japanese long-vowel marks inside Japanese words.
+- Routed images embedded in notes under Mindset, Clips, Devs, Games, Animes, Journals, and Books to their matching `☁️ Infra/Assets` subfolders during vault organization.
+- Added TMDB movie metadata filling for notes with `type: [[🎬]]`.
+- Preferred authors' current Wikidata citizenship when filling book origins.
+- Preferred Hong Kong Traditional Chinese movie titles when available from TMDB.
+- Added TMDB director metadata for movie notes.
+- Filled game and movie series only when matching existing notes in `☁️ Infra/Options/Series`.
+- Ignored expired structured Wikidata citizenship claims when filling book origins.
+- Linked book origins to existing flag-prefixed country notes.
+
 ## 0.1.11
 
 - Renamed the ribbon action to “Open progress tracker” and limited progress tracking and daily planning to games and books.
-- Updated daily planned tasks to append inside the `## 📋 Tasks` section, and removed daily expense and saved Anime activity logging.
+- Updated daily planned tasks to append inside the `## 📋 Tasks` section.
 - Added Organizer cleanup for unused property history and matching Base configuration.
 - Routed root notes ending in `?` to `🍵 Mindset/Topics` with the `💬 Topic` template.
 - Improved game metadata with Hong Kong-first Traditional Chinese aliases and country-note creation for developer origins.

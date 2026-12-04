@@ -1,0 +1,11 @@
+{
+  "noteRelationMappings": [
+    { "property": "studio", "targetFolder": "☁️ Infra/Options/Studios" },
+    { "property": "series", "targetFolder": "☁️ Infra/Options/Series" },
+    { "property": "origin", "targetFolder": "☁️ Infra/Options/Countries" },
+    { "property": "author", "targetFolder": "☁️ Infra/Options/Authors" },
+    { "property": "director", "targetFolder": "☁️ Infra/Options/Directors" },
+    { "property": "series", "targetFolder": "☁️ Infra/Options/Series" }
+  ],
+  "questionNoteTargetFolder": "🍵 Mindset/Topics"
+}

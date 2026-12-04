@@ -17,5 +17,10 @@ cd "$script_dir"
 npm run build
 plugin_dir="$vault_dir/.obsidian/plugins/obsidian-manager"
 mkdir -p "$plugin_dir"
-cp -p main.js manifest.json organizer-rules.json styles.css "$plugin_dir/"
+cp -p main.js manifest.json styles.css "$plugin_dir/"
+mkdir -p "$plugin_dir/config"
+cp -p config/organizer-rules.json "$plugin_dir/config/"
+if [[ ! -f "$plugin_dir/config/text-normalization-rules.json" ]]; then
+	cp -p config/text-normalization-rules.json "$plugin_dir/config/"
+fi
 echo "Deployed Obsidian Manager to: $plugin_dir"

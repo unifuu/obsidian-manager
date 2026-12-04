@@ -28,18 +28,35 @@ import {
 import { ProgressTracker } from "./progress";
 import { registerDailyTaskFormatting } from "./daily-tasks";
 import { PropertyHistoryCleaner } from "./property-cleanup";
+import {
+  DEFAULT_TEXT_NORMALIZATION_RULES,
+  normalizeFullWidthCharacters,
+  normalizeTextNormalizationRules,
+  TextNormalizationRule
+} from "./text-normalization";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 const SHOW_DELAY_MS = 250;
 const HIDE_DELAY_MS = 120;
 const TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infra/Templates/💬 Topic.md";
 const ROOT_NOTE_TARGET_FOLDER = "🍵 Mindset/Nouns";
+const TEXT_NORMALIZATION_RULES_CONFIG_PATH = "config/text-normalization-rules.json";
 const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Questions"]);
 
 interface FolderMapping {
   noteFolder: string;
   targetFolder: string;
 }
+
+const EMBEDDED_IMAGE_FOLDER_MAPPINGS: readonly FolderMapping[] = [
+  { noteFolder: "🍵 Mindset", targetFolder: "☁️ Infra/Assets/Mindset" },
+  { noteFolder: "Clips", targetFolder: "☁️ Infra/Assets/Clips" },
+  { noteFolder: "Devs", targetFolder: "☁️ Infra/Assets/Devs" },
+  { noteFolder: "Games", targetFolder: "☁️ Infra/Assets/Games" },
+  { noteFolder: "Animes", targetFolder: "☁️ Infra/Assets/Animes" },
+  { noteFolder: "Journals", targetFolder: "☁️ Infra/Assets/Journals" },
+  { noteFolder: "Books", targetFolder: "☁️ Infra/Assets/Books" }
+];
 
 interface RelationMapping {
   property: string;
@@ -54,6 +71,7 @@ interface OrganizerRuleDefaults {
 interface ObsidianEveSettings extends ActivitySettings, MetadataSettings {
   coverField: string;
   imagesSourceFolder: string;
+  textNormalizationRules: TextNormalizationRule[];
   folderMappings: FolderMapping[];
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
@@ -62,6 +80,7 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings {
 const DEFAULT_SETTINGS: ObsidianEveSettings = {
   coverField: "cover",
   imagesSourceFolder: "",
+  textNormalizationRules: [...DEFAULT_TEXT_NORMALIZATION_RULES],
   folderMappings: [],
   noteRelationMappings: [
   ],
@@ -85,6 +104,10 @@ function extractLinkPath(value: unknown): string | null {
   return path.trim() || null;
 }
 
+function noteIsInFolder(file: TFile, folder: string): boolean {
+  return file.path.startsWith(`${folder.replace(/\/$/, "")}/`);
+}
+
 export default class ObsidianEvePlugin extends Plugin {
   settings: ObsidianEveSettings = DEFAULT_SETTINGS;
   private preview: HTMLDivElement | null = null;
@@ -105,6 +128,17 @@ export default class ObsidianEvePlugin extends Plugin {
       callback: () => void this.organizeFiles()
     });
     this.addRibbonIcon("folder-cog", "Organize vault files", () => void this.organizeFiles());
+    this.addRibbonIcon("languages", "Convert full-width characters to ASCII", () => this.convertFullWidthCharacters());
+    this.addCommand({
+      id: "convert-full-width-characters",
+      name: "Convert full-width characters to ASCII",
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view) return false;
+        if (!checking) this.convertFullWidthCharacters();
+        return true;
+      }
+    });
     const propertyHistoryCleaner = new PropertyHistoryCleaner(this.app);
     this.addCommand({
       id: "clean-unused-property-history",
@@ -112,15 +146,15 @@ export default class ObsidianEvePlugin extends Plugin {
       callback: () => void propertyHistoryCleaner.open()
     });
     this.progressTracker = new ProgressTracker(this.app);
-    this.addRibbonIcon("pie-chart", "Open progress tracker", () => this.openContextualProgress());
+    this.addRibbonIcon("pie-chart", "Open manager panel", () => this.openContextualProgress());
     this.addCommand({
       id: "log-activity-time",
-      name: "Open progress tracker",
+      name: "Open manager panel",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
         if (!(file instanceof TFile) || !isDailyNote(frontmatter)) return false;
-        if (!checking) this.openActivityModal(file, frontmatter);
+        if (!checking) this.openActivityModal(file);
         return true;
       }
     });
@@ -147,15 +181,43 @@ export default class ObsidianEvePlugin extends Plugin {
     this.addSettingTab(new ObsidianEveSettingTab(this.app, this));
   }
 
+  private convertFullWidthCharacters(): void {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view) {
+      new Notice("Open a Markdown note to convert full-width characters.");
+      return;
+    }
+
+    const { editor } = view;
+    const selectedText = editor.getSelection();
+    const source = selectedText || editor.getValue();
+    const converted = normalizeFullWidthCharacters(source, this.settings.textNormalizationRules);
+
+    if (converted === source) {
+      new Notice("No full-width characters found.");
+      return;
+    }
+
+    if (selectedText) {
+      editor.replaceSelection(converted);
+      new Notice("Converted full-width characters in the selection.");
+    } else {
+      editor.setValue(converted);
+      new Notice("Converted full-width characters in the note.");
+    }
+  }
+
   async loadSettings(): Promise<void> {
     const saved = await this.loadData() as Partial<ObsidianEveSettings> | null;
     const legacy = saved ? null : await this.loadLegacyOrganizerSettings();
     const organizerDefaults = await this.loadOrganizerRuleDefaults();
+    const textNormalizationRules = await this.loadTextNormalizationRules();
     const activityLegacy = await this.loadLegacyActivitySettings();
     const metadataLegacy = await this.loadLegacyMetadataSettings();
     const source = { ...(legacy ?? {}), ...(saved ?? {}) };
     const activity = normalizeActivitySettings(source.activities ? source : activityLegacy);
-    const hasMetadataSettings = Object.prototype.hasOwnProperty.call(source, "twitchClientId");
+    const hasMetadataSettings = Object.prototype.hasOwnProperty.call(source, "twitchClientId")
+      || Object.prototype.hasOwnProperty.call(source, "tmdbApiKey");
     const metadata = normalizeMetadataSettings(hasMetadataSettings ? source : metadataLegacy);
     const configuredQuestionTarget = typeof source.questionNoteTargetFolder === "string"
       ? source.questionNoteTargetFolder
@@ -166,6 +228,7 @@ export default class ObsidianEvePlugin extends Plugin {
       ...DEFAULT_SETTINGS,
       ...organizerDefaults,
       ...source,
+      textNormalizationRules,
       folderMappings: Array.isArray(source.folderMappings) ? source.folderMappings : DEFAULT_SETTINGS.folderMappings,
       noteRelationMappings: this.normalizeRelationMappings(
         Array.isArray(source.noteRelationMappings) ? source.noteRelationMappings : organizerDefaults.noteRelationMappings
@@ -199,7 +262,7 @@ export default class ObsidianEvePlugin extends Plugin {
     };
     if (!this.manifest.dir) return fallback;
     try {
-      const path = normalizePath(`${this.manifest.dir}/organizer-rules.json`);
+      const path = normalizePath(`${this.manifest.dir}/config/organizer-rules.json`);
       const parsed = JSON.parse(await this.app.vault.adapter.read(path)) as Partial<OrganizerRuleDefaults>;
       return {
         noteRelationMappings: Array.isArray(parsed.noteRelationMappings)
@@ -212,6 +275,32 @@ export default class ObsidianEvePlugin extends Plugin {
       };
     } catch {
       return fallback;
+    }
+  }
+
+  private async loadTextNormalizationRules(): Promise<TextNormalizationRule[]> {
+    if (!this.manifest.dir) return [...DEFAULT_TEXT_NORMALIZATION_RULES];
+    try {
+      const path = normalizePath(`${this.manifest.dir}/${TEXT_NORMALIZATION_RULES_CONFIG_PATH}`);
+      const parsed = JSON.parse(await this.app.vault.adapter.read(path)) as { textNormalizationRules?: unknown };
+      return normalizeTextNormalizationRules(parsed.textNormalizationRules);
+    } catch {
+      return [...DEFAULT_TEXT_NORMALIZATION_RULES];
+    }
+  }
+
+  async saveTextNormalizationRules(): Promise<void> {
+    const rules = normalizeTextNormalizationRules(this.settings.textNormalizationRules);
+    if (!this.manifest.dir) {
+      await this.saveSettings();
+      return;
+    }
+    const path = normalizePath(`${this.manifest.dir}/${TEXT_NORMALIZATION_RULES_CONFIG_PATH}`);
+    try {
+      await this.app.vault.adapter.write(path, `${JSON.stringify({ textNormalizationRules: rules }, null, 2)}\n`);
+    } catch (error) {
+      console.error("Obsidian Manager could not save text normalization rules:", error);
+      new Notice("Could not save text normalization rules.");
     }
   }
 
@@ -252,7 +341,7 @@ export default class ObsidianEvePlugin extends Plugin {
       new Notice("Open a daily note marked with type: [[🗓️]] to log activity time.");
       return;
     }
-    this.openActivityModal(file, frontmatter);
+    this.openActivityModal(file);
   }
 
   private openContextualProgress(): void {
@@ -263,14 +352,14 @@ export default class ObsidianEvePlugin extends Plugin {
     }
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
     if (isDailyNote(frontmatter)) {
-      this.openActivityModal(file, frontmatter);
+      this.openActivityModal(file);
       return;
     }
     if (!this.progressTracker.openActiveNote()) new Notice("This note does not support daily planning or progress tracking.");
   }
 
-  private openActivityModal(file: TFile, frontmatter: Record<string, unknown>): void {
-    new ActivityModal(this.app, file, frontmatter, this.settings, this.settings.coverField).open();
+  private openActivityModal(file: TFile): void {
+    new ActivityModal(this.app, file, this.settings.coverField).open();
   }
 
   private installHoverPreview(): void {
@@ -409,6 +498,7 @@ export default class ObsidianEvePlugin extends Plugin {
     await this.organizeQuestionRootNotes(markdownFiles, moves, errors);
     await this.organizeReferencedRootNotes(markdownFiles, moves, errors);
     await this.organizeRemainingRootNotes(markdownFiles, moves, errors);
+    await this.organizeEmbeddedImages(markdownFiles, moves, errors);
     await this.organizeCoverImages(markdownFiles, moves, errors);
 
     const detail = moves.length ? `\n${moves.map((move) => `• ${move}`).join("\n")}` : "";
@@ -480,6 +570,19 @@ export default class ObsidianEvePlugin extends Plugin {
     }
   }
 
+  private async organizeEmbeddedImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
+    for (const mapping of EMBEDDED_IMAGE_FOLDER_MAPPINGS) {
+      const images = new Set<TFile>();
+      for (const note of files.filter((file) => noteIsInFolder(file, mapping.noteFolder))) {
+        for (const embed of this.app.metadataCache.getFileCache(note)?.embeds ?? []) {
+          const image = this.app.metadataCache.getFirstLinkpathDest(embed.link, note.path);
+          if (isImageFile(image)) images.add(image);
+        }
+      }
+      for (const image of images) await this.moveFile(image, mapping.targetFolder, moves, errors);
+    }
+  }
+
   private async organizeCoverImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
     const sourceFolder = this.settings.imagesSourceFolder.replace(/\/$/, "");
     for (const note of files) {
@@ -528,7 +631,7 @@ export default class ObsidianEvePlugin extends Plugin {
 }
 
 class ObsidianEveSettingTab extends PluginSettingTab {
-  private page: "main" | "organizer" | "metadata" = "main";
+  private page: "main" | "organizer" | "text-normalization" | "metadata" = "main";
 
   constructor(app: App, private plugin: ObsidianEvePlugin) {
     super(app, plugin);
@@ -541,21 +644,25 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       this.renderMainMenu(containerEl);
       return;
     }
-    this.renderSubmenuHeader(containerEl, this.page === "organizer" ? "Organizer" : "Metadata filling");
+    this.renderSubmenuHeader(containerEl, this.page === "organizer"
+      ? "Organizer"
+      : this.page === "text-normalization" ? "Text normalization" : "Metadata filling");
     if (this.page === "organizer") this.renderOrganizerSettings(containerEl);
+    else if (this.page === "text-normalization") this.renderTextNormalizationSettings(containerEl);
     else this.renderMetadataSettings(containerEl);
   }
 
   private renderMainMenu(containerEl: HTMLElement): void {
     containerEl.createEl("h2", { text: "Manager" });
     this.addSubmenuButton(containerEl, "Organizer", "organizer");
+    this.addSubmenuButton(containerEl, "Text normalization", "text-normalization");
     this.addSubmenuButton(containerEl, "Metadata filling", "metadata");
   }
 
   private addSubmenuButton(
     containerEl: HTMLElement,
     name: string,
-    page: "organizer" | "metadata"
+    page: "organizer" | "text-normalization" | "metadata"
   ): void {
     new Setting(containerEl)
       .setName(name)
@@ -591,6 +698,33 @@ class ObsidianEveSettingTab extends PluginSettingTab {
 
     this.renderFolderMappings(containerEl);
     this.renderRelationMappings(containerEl);
+  }
+
+  private renderTextNormalizationSettings(containerEl: HTMLElement): void {
+    containerEl.createEl("p", {
+      text: "Rules are saved in config/text-normalization-rules.json. The Japanese long-vowel mark (ー) is preserved inside Japanese words."
+    });
+    for (const [index, rule] of this.plugin.settings.textNormalizationRules.entries()) {
+      new Setting(containerEl)
+        .addText((text) => text.setPlaceholder("From").setValue(rule.from).onChange(async (value) => {
+          rule.from = Array.from(value)[0] ?? "";
+          await this.plugin.saveTextNormalizationRules();
+        }))
+        .addText((text) => text.setPlaceholder("To").setValue(rule.to).onChange(async (value) => {
+          rule.to = value;
+          await this.plugin.saveTextNormalizationRules();
+        }))
+        .addExtraButton((button) => button.setIcon("trash").setTooltip("Delete rule").onClick(async () => {
+          this.plugin.settings.textNormalizationRules.splice(index, 1);
+          await this.plugin.saveTextNormalizationRules();
+          this.display();
+        }));
+    }
+    new Setting(containerEl).addButton((button) => button.setButtonText("Add conversion rule").onClick(async () => {
+      this.plugin.settings.textNormalizationRules.push({ from: "", to: "" });
+      await this.plugin.saveTextNormalizationRules();
+      this.display();
+    }));
   }
 
   private renderFolderMappings(containerEl: HTMLElement): void {
@@ -659,6 +793,16 @@ class ObsidianEveSettingTab extends PluginSettingTab {
         });
       });
     new Setting(containerEl)
+      .setName("TMDB API Key (v3 auth)")
+      .setDesc("Required to fill metadata for movie notes with type: [[🎬]].")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.setValue(this.plugin.settings.tmdbApiKey).onChange(async (value) => {
+          this.plugin.settings.tmdbApiKey = value.trim();
+          await this.plugin.saveSettings();
+        });
+      });
+    new Setting(containerEl)
       .setName("Ask before choosing among multiple matches")
       .addToggle((toggle) => toggle.setValue(this.plugin.settings.alwaysAskWhenMultiple).onChange(async (value) => {
         this.plugin.settings.alwaysAskWhenMultiple = value;
@@ -670,5 +814,8 @@ class ObsidianEveSettingTab extends PluginSettingTab {
         this.plugin.settings.aliasesInTraditionalChinese = value;
         await this.plugin.saveSettings();
       }));
+    containerEl.createEl("p", {
+      text: "This product uses the TMDB API but is not endorsed or certified by TMDB."
+    });
   }
 }

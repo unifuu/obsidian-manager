@@ -23,6 +23,11 @@
   max-width: 92vw;
 }
 
+.obsidian-eve-activity-modal .modal-content {
+  max-height: none;
+  overflow-y: visible;
+}
+
 .obsidian-eve-daily-log-date {
   margin-top: 0;
   text-align: center;
@@ -37,14 +42,8 @@
   margin: 12px 0;
 }
 
-.obsidian-eve-daily-details {
-  margin-bottom: 1.25em;
-  padding-bottom: 0.5em;
-  border-bottom: 1px solid var(--background-modifier-border);
-}
-
 .obsidian-eve-progress-planner { margin-bottom: 1.25em; padding-bottom: 0.75em; border-bottom: 1px solid var(--background-modifier-border); }
-.obsidian-eve-progress-plan-list { display: flex; flex-direction: column; gap: 10px; max-height: min(52vh, 460px); overflow-y: auto; padding: 2px 6px 2px 2px; }
+.obsidian-eve-progress-plan-list { display: flex; flex-direction: column; gap: 10px; padding: 2px 6px 2px 2px; }
 .obsidian-eve-progress-plan-group { display: grid; grid-template-columns: repeat(auto-fill, 90px); justify-content: start; gap: 8px; padding: 12px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
 .obsidian-eve-progress-plan-row { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 4px; border-radius: calc(var(--radius-m) - 2px); cursor: pointer; transition: background-color 120ms ease, transform 120ms ease; }
 .obsidian-eve-progress-plan-row:hover { background: var(--background-modifier-hover); transform: translateY(-2px); }
@@ -58,20 +57,10 @@
 .obsidian-eve-progress-plan-progress { min-height: 1.35em; padding: 1px 7px; border-radius: 999px; background: var(--background-modifier-border); color: var(--text-muted); font-size: var(--font-ui-smaller); line-height: 1.35em; }
 .obsidian-eve-progress-plan-row.is-planned .obsidian-eve-progress-plan-progress { background: color-mix(in srgb, var(--color-green) 24%, var(--background-primary)); color: var(--text-normal); }
 
-.obsidian-eve-activity-controls,
 .obsidian-eve-activity-actions {
   display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.obsidian-eve-activity-controls input {
-  width: 58px;
-  text-align: right;
-}
-
-.obsidian-eve-activity-actions {
   justify-content: flex-end;
+  gap: 10px;
   margin-top: 20px;
 }
 
