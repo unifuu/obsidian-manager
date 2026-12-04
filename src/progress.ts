@@ -1,4 +1,5 @@
 import { addIcon, App, Modal, Notice, Plugin, requestUrl, setIcon, TFile } from "obsidian";
+import { Chapter, chaptersFromTableOfContents, syncChapterChecklist } from "./book-chapters";
 
 const PROGRESS_ICON_ID = "obsidian-eve-progress-checklist";
 const PROGRESS_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 1.5 1.5L7 5"/><path d="M10 6h11"/><path d="m3 12 1.5 1.5L7 11"/><path d="M10 12h11"/><path d="m3 18 1.5 1.5L7 17"/><path d="M10 18h11"/></svg>';
@@ -14,6 +15,8 @@ type ChecklistItem = {
 
 type Episode = { number: number; title: string };
 type ProgressData = { items: ChecklistItem[]; total: number };
+type OpenLibraryDetails = { title?: string; table_of_contents?: unknown };
+type OpenLibraryBookResponse = Record<string, { details?: OpenLibraryDetails }>;
 
 function noteTypes(frontmatter: Frontmatter): string[] {
   const rawTypes = frontmatter.type;
@@ -115,7 +118,7 @@ async function requestWithRetry(options: Parameters<typeof requestUrl>[0]) {
       await delay(attempt * 1500);
     }
   }
-  throw new Error("Episode request failed after retries.");
+  throw new Error("Catalog request failed after retries.");
 }
 
 class ProgressModal extends Modal {
@@ -131,7 +134,8 @@ class ProgressModal extends Modal {
     private unit: "chapters" | "episodes",
     private onSaveProgress: (progress: number, data: ProgressData) => Promise<void>,
     private onSuspend: () => Promise<void>,
-    private onRefreshEpisodes?: () => Promise<ProgressData>
+    private onRefreshItems?: () => Promise<ProgressData>,
+    private refreshLabel?: "chapters" | "episodes"
   ) {
     super(app);
     this.progress = initial;
@@ -146,8 +150,8 @@ class ProgressModal extends Modal {
       attr: { type: "button", "aria-label": "Suspend progress", title: "Suspend progress" }
     });
     setIcon(suspend, "pause");
-    const refresh = this.onRefreshEpisodes
-      ? tools.createEl("button", { cls: "obsidian-eve-progress-refresh", text: "↻", attr: { type: "button", "aria-label": "Refresh episodes", title: "Refresh episodes" } })
+    const refresh = this.onRefreshItems
+      ? tools.createEl("button", { cls: "obsidian-eve-progress-refresh", text: "↻", attr: { type: "button", "aria-label": `Refresh ${this.refreshLabel}`, title: `Refresh ${this.refreshLabel}` } })
       : null;
     const header = this.contentEl.createDiv({ cls: "obsidian-eve-progress-header" });
     header.createDiv({ cls: "obsidian-eve-progress-title", text: this.title });
@@ -188,16 +192,16 @@ class ProgressModal extends Modal {
     refresh?.addEventListener("click", async () => {
       refresh.disabled = true;
       try {
-        const data = await this.onRefreshEpisodes!();
+        const data = await this.onRefreshItems!();
         this.items = data.items;
         this.total = data.total;
         input.max = String(this.total);
         totalDisplay.setText(String(this.total));
         setProgress(this.progress);
-        new Notice("English episode titles updated.");
+        new Notice(`${this.refreshLabel === "episodes" ? "Episode titles" : "Chapters"} updated.`);
       } catch (error) {
         console.error(error);
-        new Notice(`Could not fetch episode titles: ${error instanceof Error ? error.message : String(error)}`);
+        new Notice(`Could not fetch ${this.refreshLabel}: ${error instanceof Error ? error.message : String(error)}`);
       } finally {
         refresh.disabled = false;
       }
@@ -318,6 +322,49 @@ export class ProgressTracker {
     return { items, total: Math.max(...episodes.map((episode) => episode.number)) };
   }
 
+  private async fetchBookChapters(title: string, isbn: string): Promise<Chapter[]> {
+    const cleanIsbn = isbn.replace(/[^0-9X]/gi, "");
+    if (cleanIsbn) {
+      const response = await requestWithRetry({
+        url: `https://openlibrary.org/api/books?${new URLSearchParams({ bibkeys: `ISBN:${cleanIsbn}`, jscmd: "details", format: "json" }).toString()}`,
+        method: "GET"
+      });
+      const details = (response.json as OpenLibraryBookResponse)[`ISBN:${cleanIsbn}`]?.details;
+      const chapters = chaptersFromTableOfContents(details?.table_of_contents);
+      if (chapters.length) return chapters;
+    }
+
+    const search = await requestWithRetry({
+      url: `https://openlibrary.org/search.json?${new URLSearchParams({ title, limit: "10", fields: "title,edition_key" }).toString()}`,
+      method: "GET"
+    });
+    const normalized = title.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const editions = ((search.json as { docs?: { title?: string; edition_key?: string[] }[] }).docs ?? [])
+      .filter((book) => book.title?.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === normalized)
+      .flatMap((book) => book.edition_key ?? [])
+      .filter((edition, index, values) => values.indexOf(edition) === index)
+      .slice(0, 5);
+    for (const [index, edition] of editions.entries()) {
+      if (index) await delay(1000);
+      const editionResponse = await requestWithRetry({ url: `https://openlibrary.org/books/${edition}.json`, method: "GET" });
+      const chapters = chaptersFromTableOfContents((editionResponse.json as OpenLibraryDetails).table_of_contents);
+      if (chapters.length) return chapters;
+    }
+    throw new Error("Open Library has no numbered chapters for this book.");
+  }
+
+  private async syncBookChapters(file: TFile, title: string, isbn: string): Promise<ProgressData> {
+    const chapters = await this.fetchBookChapters(title, isbn);
+    const content = await this.app.vault.read(file);
+    const updated = syncChapterChecklist(content, chapters);
+    if (updated !== content) await this.app.vault.modify(file, updated);
+    const total = chapters[chapters.length - 1].number;
+    await this.app.fileManager.processFrontMatter(file, (properties) => {
+      properties.chapters = total;
+    });
+    return { items: parseChecklist(updated, "Chapters"), total };
+  }
+
   private async open(file: TFile, frontmatter: Frontmatter): Promise<void> {
     try {
       const title = frontmatterText(frontmatter.title) || file.basename;
@@ -331,10 +378,8 @@ export class ProgressTracker {
       const total = isAnimeNote(frontmatter) || isBookNote(frontmatter)
         ? Math.max(propertyTotal, checklistTotal)
         : items.length;
-      if (!total && !isAnimeNote(frontmatter)) {
-        new Notice(isBookNote(frontmatter)
-          ? 'Set a "chapters" total or add numbered checkboxes under "## Chapters" to track this book.'
-          : 'Add numbered checkboxes under "## Chapters" to track this game.');
+      if (!total && !isAnimeNote(frontmatter) && !isBookNote(frontmatter)) {
+        new Notice('Add numbered checkboxes under "## Chapters" to track this game.');
         return;
       }
       const cover = frontmatterText(frontmatter.cover);
@@ -372,7 +417,12 @@ export class ProgressTracker {
           });
           new Notice("Progress suspended.");
         },
-        isAnimeNote(frontmatter) ? () => this.syncAnimeEpisodes(file, title) : undefined
+        isAnimeNote(frontmatter)
+          ? () => this.syncAnimeEpisodes(file, title)
+          : isBookNote(frontmatter)
+            ? () => this.syncBookChapters(file, title, frontmatterText(frontmatter.isbn))
+            : undefined,
+        isAnimeNote(frontmatter) ? "episodes" : isBookNote(frontmatter) ? "chapters" : undefined
       ).open();
     } catch (error) {
       console.error(error);

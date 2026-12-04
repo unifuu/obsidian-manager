@@ -1,9 +1,8 @@
-import { App, FuzzySuggestModal, Notice, requestUrl, TFile } from "obsidian";
-import { Converter } from "opencc-js";
+import { App, FuzzyMatch, FuzzySuggestModal, Notice, requestUrl, TFile } from "obsidian";
 import { resolveSeriesNoteName, SERIES_OPTIONS_FOLDER } from "./series-reference";
 import { TMDBClient, TMDBMovieCandidate, TMDBMovieDetails } from "./tmdb";
-
-const toTraditional = Converter({ from: "cn", to: "t" });
+import { preferredTraditionalChineseTitle, toTraditional } from "./traditional-chinese";
+import { mergeGameSearchResults } from "./game-search-ranking";
 
 export interface MetadataSettings {
   twitchClientId: string;
@@ -40,6 +39,8 @@ export function normalizeMetadataSettings(source: Partial<MetadataSettings> | nu
 type Game = {
   id: number;
   name: string;
+  game_type?: number;
+  version_parent?: number;
   first_release_date?: number;
   cover?: { image_id: string };
   platforms?: { name: string }[];
@@ -61,7 +62,7 @@ type RestCountry = {
 };
 
 type WikidataSearchResponse = {
-  search?: { id: string; label?: string }[];
+  search?: { id: string; label?: string; description?: string }[];
 };
 
 type WikidataEntityResponse = {
@@ -102,6 +103,8 @@ type GoogleBooksVolume = {
     title?: string;
     authors?: string[];
     publishedDate?: string;
+    language?: string;
+    publisher?: string;
     industryIdentifiers?: { type?: string; identifier?: string }[];
     imageLinks?: { thumbnail?: string; smallThumbnail?: string };
   };
@@ -111,7 +114,10 @@ type GoogleBooksCandidate = {
   id: string;
   label: string;
   description?: string;
+  coverUrl?: string;
   authors: string[];
+  language?: string;
+  publisher?: string;
   fields: Record<string, unknown>;
 };
 
@@ -122,6 +128,9 @@ type OpenLibraryBook = {
   first_publish_year?: number;
   cover_i?: number;
   isbn?: string[];
+  language?: string[];
+  publisher?: string[];
+  edition_key?: string[];
 };
 
 const GAME_TYPE = "[[🎮]]";
@@ -141,6 +150,27 @@ const ANIME_COUNTRY: Record<string, string> = {
   TW: "[[🇹🇼 Taiwan]]", US: "[[🇺🇸 United States]]", GB: "[[🇬🇧 United Kingdom]]"
 };
 
+function languageLabel(language: string | undefined): string | undefined {
+  if (language === "en" || language === "eng") return "English";
+  return language;
+}
+
+function bookCandidateScore(candidate: GoogleBooksCandidate, title: string): number {
+  return (normalizedTitle(candidate.label) === normalizedTitle(title) ? 100 : 0)
+    + (candidate.language === "en" || candidate.language === "eng" ? 10 : 0)
+    + (candidate.coverUrl ? 1 : 0);
+}
+
+function rankBookCandidates(candidates: GoogleBooksCandidate[], title: string): GoogleBooksCandidate[] {
+  return [...candidates].sort((left, right) => bookCandidateScore(right, title) - bookCandidateScore(left, title));
+}
+const HISTORICAL_COUNTRY_NAMES: Record<string, string> = {
+  "German Reich": "Germany",
+  "West Germany": "Germany",
+  "East Germany": "Germany",
+  "United States of America": "United States"
+};
+
 function isEmpty(value: unknown): boolean {
   return value === undefined || value === null || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && !value.length);
 }
@@ -158,8 +188,9 @@ function countryFlag(countryCode: string): string {
 }
 
 function countryWikiLink(name: string): string {
-  const country = Object.values(COUNTRY).find((item) => item.name === name);
-  return wiki(country ? `${countryFlag(country.code)} ${country.name}` : name);
+  const canonicalName = HISTORICAL_COUNTRY_NAMES[name] ?? name;
+  const country = Object.values(COUNTRY).find((item) => item.name === canonicalName);
+  return wiki(country ? `${countryFlag(country.code)} ${country.name}` : canonicalName);
 }
 
 function normalizedTitle(value: string): string {
@@ -199,13 +230,39 @@ function countryIdsFromCitizenshipClaims(claims: WikidataClaim[]): string[] {
     .filter((countryId): countryId is string => Boolean(countryId));
 }
 
-class ChoiceModal<T extends { label: string; description?: string }> extends FuzzySuggestModal<T> {
+function entityIdsFromClaims(claims: Record<string, WikidataClaim[]> | undefined, property: string): string[] {
+  return (claims?.[property] ?? [])
+    .map((claim) => (claim.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id)
+    .filter((entityId): entityId is string => Boolean(entityId));
+}
+
+class ChoiceModal<T extends { label: string; description?: string; coverUrl?: string }> extends FuzzySuggestModal<T> {
   constructor(app: App, private items: T[], private choose: (item: T) => void, placeholder: string) {
     super(app); this.setPlaceholder(placeholder);
   }
   getItems(): T[] { return this.items; }
   getItemText(item: T): string { return `${item.label}${item.description ? ` — ${item.description}` : ""}`; }
   onChooseItem(item: T): void { this.choose(item); }
+  renderSuggestion(match: FuzzyMatch<T>, el: HTMLElement): void {
+    el.empty();
+    const { item } = match;
+    const row = el.createDiv({ cls: "obsidian-eve-metadata-choice" });
+    const cover = row.createDiv({ cls: "obsidian-eve-metadata-choice-cover" });
+    if (item.coverUrl) {
+      const image = cover.createEl("img", { attr: { src: item.coverUrl, alt: "" } });
+      image.addEventListener("error", () => {
+        cover.empty();
+        cover.addClass("is-missing");
+        cover.setText("No cover");
+      });
+    } else {
+      cover.addClass("is-missing");
+      cover.setText("No cover");
+    }
+    const text = row.createDiv({ cls: "obsidian-eve-metadata-choice-text" });
+    text.createDiv({ cls: "obsidian-eve-metadata-choice-title", text: item.label });
+    if (item.description) text.createDiv({ cls: "obsidian-eve-metadata-choice-description", text: item.description });
+  }
 }
 
 export class MetadataFiller {
@@ -295,8 +352,16 @@ export class MetadataFiller {
     } catch (error) {
       console.warn(`Could not find a cover for "${candidate.label}" on Open Library.`, error);
     }
+    if (this.getSettings().aliasesInTraditionalChinese) {
+      try {
+        const alias = await this.traditionalChineseBookAlias(candidate.label);
+        if (alias) fields.aliases = [alias];
+      } catch (error) {
+        console.warn(`Could not find a Traditional Chinese title for "${candidate.label}".`, error);
+      }
+    }
     try {
-      const origin = await this.findAuthorOrigin(candidate.authors);
+      const origin = await this.findBookOrigin(candidate.label) ?? await this.findAuthorOrigin(candidate.authors);
       if (origin) fields.origin = origin;
     } catch (error) {
       console.warn(`Could not find author origin for "${candidate.label}".`, error);
@@ -321,8 +386,55 @@ export class MetadataFiller {
       method: "GET"
     });
     const countries = (countryResponse.json as WikidataEntityResponse).entities ?? {};
-    const labels = countryIds.map((id) => countries[id]?.labels?.en?.value?.trim()).filter((label): label is string => Boolean(label));
-    return labels.length ? [...new Set(labels)].map(countryWikiLink).join(", ") : undefined;
+    return this.countryOriginFromEntities(countryIds, countries);
+  }
+
+  private async findBookOrigin(title: string): Promise<string | undefined> {
+    const workId = await this.findWikidataWork(title);
+    if (!workId) return undefined;
+    const response = await requestUrl({
+      url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbgetentities", ids: workId, props: "claims", format: "json", origin: "*" }).toString()}`,
+      method: "GET"
+    });
+    const claims = (response.json as WikidataEntityResponse).entities?.[workId]?.claims;
+    const countryIds = entityIdsFromClaims(claims, "P495");
+    const fallbackIds = countryIds.length ? countryIds : entityIdsFromClaims(claims, "P17");
+    if (!fallbackIds.length) return undefined;
+    const countryResponse = await requestUrl({
+      url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbgetentities", ids: fallbackIds.join("|"), props: "labels", languages: "en", format: "json", origin: "*" }).toString()}`,
+      method: "GET"
+    });
+    return this.countryOriginFromEntities(fallbackIds, (countryResponse.json as WikidataEntityResponse).entities ?? {});
+  }
+
+  private countryOriginFromEntities(countryIds: string[], countries: NonNullable<WikidataEntityResponse["entities"]>): string | undefined {
+    const links = countryIds
+      .map((id) => countries[id]?.labels?.en?.value?.trim())
+      .filter((label): label is string => Boolean(label))
+      .map(countryWikiLink);
+    return links.length ? [...new Set(links)].join(", ") : undefined;
+  }
+
+  private async findWikidataWork(title: string): Promise<string | undefined> {
+    const response = await requestUrl({
+      url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbsearchentities", search: title, language: "en", uselang: "en", type: "item", limit: "10", format: "json", origin: "*" }).toString()}`,
+      method: "GET"
+    });
+    const normalized = normalizedTitle(title);
+    const exactMatches = ((response.json as WikidataSearchResponse).search ?? [])
+      .filter((candidate) => normalizedTitle(candidate.label ?? "") === normalized);
+    return exactMatches.find((candidate) => /\b(?:novel|book|literary work)\b/i.test(candidate.description ?? ""))?.id
+      ?? exactMatches[0]?.id;
+  }
+
+  private async traditionalChineseBookAlias(title: string): Promise<string | undefined> {
+    const workId = await this.findWikidataWork(title);
+    if (!workId) return undefined;
+    const response = await requestUrl({
+      url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbgetentities", ids: workId, props: "labels", languages: "zh-hk|zh-tw|zh-hant|zh", format: "json", origin: "*" }).toString()}`,
+      method: "GET"
+    });
+    return preferredTraditionalChineseTitle((response.json as WikidataEntityResponse).entities?.[workId]?.labels);
   }
 
   private async findWikidataAuthor(name: string): Promise<string | undefined> {
@@ -365,12 +477,15 @@ export class MetadataFiller {
         return [{
           id: volume.id,
           label: info.title,
-          description: [authors.join(", "), info.publishedDate].filter(Boolean).join(" — ") || undefined,
+          description: [authors.join(", "), info.publishedDate, languageLabel(info.language), info.publisher].filter(Boolean).join(" — ") || undefined,
+          coverUrl: typeof fields.cover === "string" ? fields.cover : undefined,
           authors,
+          language: info.language,
+          publisher: info.publisher,
           fields
         }];
       });
-      if (candidates.length) return candidates;
+      if (candidates.length) return rankBookCandidates(candidates, titleAndAuthor?.[1] ?? title);
     } catch (error) {
       console.warn("Google Books lookup failed; trying Open Library.", error);
     }
@@ -382,7 +497,7 @@ export class MetadataFiller {
     const params = new URLSearchParams({
       title,
       limit: "10",
-      fields: "key,title,author_name,first_publish_year,cover_i,isbn"
+      fields: "key,title,author_name,first_publish_year,cover_i,isbn,language,publisher,edition_key"
     });
     if (author) params.set("author", author);
     const response = await requestUrl({
@@ -390,23 +505,31 @@ export class MetadataFiller {
       method: "GET"
     });
     const books = (response.json as { docs?: OpenLibraryBook[] }).docs ?? [];
-    return books.flatMap((book): GoogleBooksCandidate[] => {
+    const candidates = books.flatMap((book): GoogleBooksCandidate[] => {
       if (!book.key || !book.title) return [];
       const fields: Record<string, unknown> = {};
       const authors = [...new Set(book.author_name ?? [])];
+      const language = book.language?.includes("eng") ? "en" : book.language?.[0];
+      const publisher = book.publisher?.[0];
+      const editionKey = book.edition_key?.[0];
       if (authors.length) fields.author = authors.map(wiki);
       if (Number.isSafeInteger(book.first_publish_year)) fields.released = `${book.first_publish_year}-01-01`;
       const isbn = preferredIsbn(book.isbn ?? []);
       if (isbn) fields.isbn = isbn;
       if (Number.isSafeInteger(book.cover_i)) fields.cover = `https://covers.openlibrary.org/b/id/${book.cover_i}-L.jpg`;
+      else if (editionKey) fields.cover = `https://covers.openlibrary.org/b/olid/${editionKey}-M.jpg?default=false`;
       return [{
         id: book.key,
         label: book.title,
-        description: [authors.join(", "), book.first_publish_year].filter(Boolean).join(" — ") || undefined,
+        description: [authors.join(", "), book.first_publish_year, languageLabel(language), publisher].filter(Boolean).join(" — ") || undefined,
+        coverUrl: typeof fields.cover === "string" ? fields.cover : undefined,
         authors,
+        language,
+        publisher,
         fields
       }];
     });
+    return rankBookCandidates(candidates, title);
   }
 
   private async token(): Promise<string> {
@@ -428,17 +551,36 @@ export class MetadataFiller {
     const notice = new Notice(`Searching IGDB for "${title}"…`, 0);
     try {
       const token = await this.token();
-      const query = `search "${title.replace(/"/g, "\\\"")}"; fields name,first_release_date,cover.image_id,platforms.name,collection.name,franchises.name,involved_companies.developer,involved_companies.company.name,involved_companies.company.country; limit 10;`;
-      const response = await requestUrl({
+      const escapedTitle = title.replace(/"/g, "\\\"");
+      const fields = "name,game_type,version_parent,first_release_date,cover.image_id,platforms.name,collection.name,franchises.name,involved_companies.developer,involved_companies.company.name,involved_companies.company.country";
+      const searchRequest = requestUrl({
         url: "https://api.igdb.com/v4/games", method: "POST",
-        headers: { "Client-ID": this.getSettings().twitchClientId, Authorization: `Bearer ${token}`, "Content-Type": "text/plain" }, body: query
+        headers: { "Client-ID": this.getSettings().twitchClientId, Authorization: `Bearer ${token}`, "Content-Type": "text/plain" },
+        body: `search "${escapedTitle}"; fields ${fields}; limit 10;`
       });
-      const games = response.json as Game[];
+      const mainGameRequest = requestUrl({
+        url: "https://api.igdb.com/v4/games", method: "POST",
+        headers: { "Client-ID": this.getSettings().twitchClientId, Authorization: `Bearer ${token}`, "Content-Type": "text/plain" },
+        body: `search "${escapedTitle}"; where game_type = 0; fields ${fields}; limit 10;`
+      }).catch((error) => {
+        console.warn(`Could not load main-game matches for "${title}".`, error);
+        return undefined;
+      });
+      const [searchResponse, mainGameResponse] = await Promise.all([searchRequest, mainGameRequest]);
+      const games = mergeGameSearchResults(mainGameResponse?.json as Game[] ?? [], searchResponse.json as Game[], title);
       notice.hide();
       if (!games.length) return void new Notice(`No game matching "${title}" was found on IGDB.`);
       const choose = (game: Game) => void this.applyGame(file, game);
       if (games.length === 1 || !this.getSettings().alwaysAskWhenMultiple) choose(games[0]);
-      else new ChoiceModal(this.app, games.map((game) => ({ ...game, label: game.name, description: game.first_release_date ? String(new Date(game.first_release_date * 1000).getFullYear()) : undefined })), choose, "Choose the correct game…").open();
+      else {
+        const choices = games.map((game) => ({
+          game,
+          label: game.name,
+          description: game.first_release_date ? String(new Date(game.first_release_date * 1000).getFullYear()) : undefined,
+          coverUrl: game.cover?.image_id ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg` : undefined
+        }));
+        new ChoiceModal(this.app, choices, (choice) => void this.applyGame(file, choice.game), "Choose the correct game…").open();
+      }
     } catch (error) {
       notice.hide(); console.error(error); new Notice(`IGDB query failed: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -559,7 +701,7 @@ export class MetadataFiller {
         action: "wbgetentities",
         ids: match.id,
         props: "labels",
-        languages: "zh-hk|zh-tw|zh",
+        languages: "zh-hk|zh-tw|zh-hant|zh",
         format: "json",
         origin: "*"
       });
@@ -567,13 +709,8 @@ export class MetadataFiller {
         url: `https://www.wikidata.org/w/api.php?${entityParams.toString()}`,
         method: "GET"
       });
-      const labels = (entity.json as WikidataEntityResponse).entities?.[match.id]?.labels ?? {};
-      const hongKongTitle = labels["zh-hk"]?.value?.trim();
-      if (hongKongTitle) return hongKongTitle;
-      const taiwanTitle = labels["zh-tw"]?.value?.trim();
-      if (taiwanTitle) return taiwanTitle;
-      const mainlandTitle = labels.zh?.value?.trim();
-      return mainlandTitle ? toTraditional(mainlandTitle) : toTraditional(name);
+      const labels = (entity.json as WikidataEntityResponse).entities?.[match.id]?.labels;
+      return preferredTraditionalChineseTitle(labels) ?? toTraditional(name);
     } catch (error) {
       console.warn(`Could not find a Traditional Chinese title for "${name}".`, error);
       return toTraditional(name);
@@ -598,7 +735,7 @@ export class MetadataFiller {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
-          query: `query ($search: String) { Page(perPage: 10) { media(search: $search, type: ANIME, sort: SEARCH_MATCH) { id format seasonYear title { romaji english native } } } }`,
+          query: `query ($search: String) { Page(perPage: 10) { media(search: $search, type: ANIME, sort: SEARCH_MATCH) { id format seasonYear title { romaji english native } coverImage { large } } } }`,
           variables: { search: title }
         })
       });
@@ -611,7 +748,8 @@ export class MetadataFiller {
       else new ChoiceModal(this.app, anime.map((item) => ({
         ...item,
         label: label(item),
-        description: [item.format, item.seasonYear, item.title.native].filter(Boolean).join(" · ")
+        description: [item.format, item.seasonYear, item.title.native].filter(Boolean).join(" · "),
+        coverUrl: item.coverImage?.large
       })), choose, "Choose the correct anime…").open();
     } catch (error) {
       notice.hide(); console.error(error); new Notice(`AniList query failed: ${error instanceof Error ? error.message : String(error)}`);

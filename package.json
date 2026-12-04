@@ -1,13 +1,17 @@
 {
   "name": "obsidian-manager",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "A personal Obsidian vault manager with hover previews and file organization.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "test:series-reference": "esbuild tests/series-reference.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-series-reference-test.cjs && node /tmp/obsidian-manager-series-reference-test.cjs",
-    "test:text-normalization": "esbuild tests/text-normalization.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-text-normalization-test.cjs && node /tmp/obsidian-manager-text-normalization-test.cjs"
+    "test:text-normalization": "esbuild tests/text-normalization.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-text-normalization-test.cjs && node /tmp/obsidian-manager-text-normalization-test.cjs",
+    "test:book-chapters": "esbuild tests/book-chapters.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-book-chapters-test.cjs && node /tmp/obsidian-manager-book-chapters-test.cjs",
+    "test:traditional-chinese": "esbuild tests/traditional-chinese.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-traditional-chinese-test.cjs && node /tmp/obsidian-manager-traditional-chinese-test.cjs",
+    "test:game-search-ranking": "esbuild tests/game-search-ranking.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-search-ranking-test.cjs && node /tmp/obsidian-manager-game-search-ranking-test.cjs",
+    "test:organizer-images": "esbuild tests/organizer-images.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-organizer-images-test.cjs && node /tmp/obsidian-manager-organizer-images-test.cjs"
   },
   "author": "unifuu",
   "license": "MIT",

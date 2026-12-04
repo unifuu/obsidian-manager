@@ -3,12 +3,14 @@ import { Converter } from "opencc-js";
 
 const TMDB_API_URL = "https://api.themoviedb.org/3";
 const TMDB_POSTER_URL = "https://image.tmdb.org/t/p/w780";
+const TMDB_THUMBNAIL_URL = "https://image.tmdb.org/t/p/w185";
 const toTraditional = Converter({ from: "cn", to: "t" });
 
 export interface TMDBMovieCandidate {
   id: number;
   label: string;
   description?: string;
+  coverUrl?: string;
 }
 
 export interface TMDBMovieDetails {
@@ -26,6 +28,7 @@ interface TMDBSearchResult {
   title?: string;
   original_title?: string;
   release_date?: string;
+  poster_path?: string;
 }
 
 interface TMDBMovieResponse {
@@ -62,7 +65,8 @@ export class TMDBClient {
         label,
         description: [movie.release_date?.slice(0, 4), movie.original_title !== label ? movie.original_title : undefined]
           .filter(Boolean)
-          .join(" · ") || undefined
+          .join(" · ") || undefined,
+        coverUrl: movie.poster_path ? `${TMDB_THUMBNAIL_URL}${movie.poster_path}` : undefined
       }];
     });
   }

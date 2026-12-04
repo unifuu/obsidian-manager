@@ -2,6 +2,17 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.13
+
+- Preferred Wikidata work-level countries when filling book origins.
+- Added Open Library chapter refresh for book progress tracking.
+- Added cover thumbnails to metadata search results.
+- Added book-result cover fallbacks plus English-edition prioritization and publisher details.
+- Added Wikidata Traditional Chinese aliases for books when the alias setting is enabled.
+- Retrieved and ranked main games above update-content records in IGDB metadata search results.
+- Limited image organization to image files stored directly in the vault root.
+- Redesigned settings into a single, sectioned native Obsidian settings page.
+
 ## 0.1.12
 
 - Added the next chapter or episode number to daily planned progress tasks.

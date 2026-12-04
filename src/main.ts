@@ -34,6 +34,7 @@ import {
   normalizeTextNormalizationRules,
   TextNormalizationRule
 } from "./text-normalization";
+import { isRootLevelVaultPath } from "./organizer-images";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 const SHOW_DELAY_MS = 250;
@@ -576,7 +577,7 @@ export default class ObsidianEvePlugin extends Plugin {
       for (const note of files.filter((file) => noteIsInFolder(file, mapping.noteFolder))) {
         for (const embed of this.app.metadataCache.getFileCache(note)?.embeds ?? []) {
           const image = this.app.metadataCache.getFirstLinkpathDest(embed.link, note.path);
-          if (isImageFile(image)) images.add(image);
+          if (isImageFile(image) && isRootLevelVaultPath(image.path)) images.add(image);
         }
       }
       for (const image of images) await this.moveFile(image, mapping.targetFolder, moves, errors);
@@ -584,7 +585,6 @@ export default class ObsidianEvePlugin extends Plugin {
   }
 
   private async organizeCoverImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    const sourceFolder = this.settings.imagesSourceFolder.replace(/\/$/, "");
     for (const note of files) {
       const mapping = this.settings.folderMappings.find((item) =>
         !item.noteFolder || note.path.startsWith(`${item.noteFolder.replace(/\/$/, "")}/`));
@@ -593,7 +593,7 @@ export default class ObsidianEvePlugin extends Plugin {
       if (!coverPath || /^(https?:|data:)/i.test(coverPath)) continue;
       const cover = this.app.metadataCache.getFirstLinkpathDest(coverPath, note.path);
       if (!(cover instanceof TFile) || !isImageFile(cover)) continue;
-      if ((cover.parent?.path ?? "") !== sourceFolder) continue;
+      if (!isRootLevelVaultPath(cover.path)) continue;
       await this.moveFile(cover, mapping.targetFolder, moves, errors);
     }
   }
@@ -631,8 +631,6 @@ export default class ObsidianEvePlugin extends Plugin {
 }
 
 class ObsidianEveSettingTab extends PluginSettingTab {
-  private page: "main" | "organizer" | "text-normalization" | "metadata" = "main";
-
   constructor(app: App, private plugin: ObsidianEvePlugin) {
     super(app, plugin);
   }
@@ -640,72 +638,64 @@ class ObsidianEveSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    if (this.page === "main") {
-      this.renderMainMenu(containerEl);
-      return;
-    }
-    this.renderSubmenuHeader(containerEl, this.page === "organizer"
-      ? "Organizer"
-      : this.page === "text-normalization" ? "Text normalization" : "Metadata filling");
-    if (this.page === "organizer") this.renderOrganizerSettings(containerEl);
-    else if (this.page === "text-normalization") this.renderTextNormalizationSettings(containerEl);
-    else this.renderMetadataSettings(containerEl);
+    containerEl.addClass("obsidian-eve-settings");
+
+    const organizer = this.renderSection(
+      containerEl,
+      "Organizer",
+      "Choose how Manager organizes root-level images and related notes. Files already inside folders are left untouched."
+    );
+    this.renderOrganizerSettings(organizer);
+
+    const normalization = this.renderSection(
+      containerEl,
+      "Text normalization",
+      "Manage the character conversions used by the full-width character command."
+    );
+    this.renderTextNormalizationSettings(normalization);
+
+    const metadata = this.renderSection(
+      containerEl,
+      "Metadata filling",
+      "Configure catalog access and how Manager chooses results for game, anime, book, and movie notes."
+    );
+    this.renderMetadataSettings(metadata);
   }
 
-  private renderMainMenu(containerEl: HTMLElement): void {
-    containerEl.createEl("h2", { text: "Manager" });
-    this.addSubmenuButton(containerEl, "Organizer", "organizer");
-    this.addSubmenuButton(containerEl, "Text normalization", "text-normalization");
-    this.addSubmenuButton(containerEl, "Metadata filling", "metadata");
-  }
-
-  private addSubmenuButton(
-    containerEl: HTMLElement,
-    name: string,
-    page: "organizer" | "text-normalization" | "metadata"
-  ): void {
-    new Setting(containerEl)
-      .setName(name)
-      .addButton((button) => button.setButtonText(">").setTooltip(`Open ${name}`).onClick(() => {
-        this.page = page;
-        this.display();
-      }));
-  }
-
-  private renderSubmenuHeader(containerEl: HTMLElement, name: string): void {
-    new Setting(containerEl)
-      .setName(name)
-      .addButton((button) => button.setButtonText("← Back").onClick(() => {
-        this.page = "main";
-        this.display();
-      }));
+  private renderSection(containerEl: HTMLElement, title: string, description: string): HTMLDivElement {
+    const section = containerEl.createDiv({ cls: "obsidian-eve-settings-section" });
+    section.createEl("h2", { text: title });
+    section.createEl("p", { cls: "setting-item-description", text: description });
+    return section;
   }
 
   private renderOrganizerSettings(containerEl: HTMLElement): void {
     new Setting(containerEl)
       .setName("Cover property")
+      .setDesc("Frontmatter property Manager uses to find a local cover image.")
       .addText((text) => text.setValue(this.plugin.settings.coverField).onChange(async (value) => {
         this.plugin.settings.coverField = value.trim() || "cover";
         await this.plugin.saveSettings();
       }));
 
     new Setting(containerEl)
-      .setName("Image source folder")
-      .addText((text) => text.setValue(this.plugin.settings.imagesSourceFolder).onChange(async (value) => {
-        this.plugin.settings.imagesSourceFolder = value.trim();
-        await this.plugin.saveSettings();
-      }));
+      .setName("Image organization source")
+      .setDesc("Only image files stored directly in the vault root are organized. Images already inside folders are skipped.");
 
     this.renderFolderMappings(containerEl);
     this.renderRelationMappings(containerEl);
   }
 
   private renderTextNormalizationSettings(containerEl: HTMLElement): void {
+    containerEl.createEl("h3", { text: "Conversion rules" });
     containerEl.createEl("p", {
+      cls: "setting-item-description",
       text: "Rules are saved in config/text-normalization-rules.json. The Japanese long-vowel mark (ー) is preserved inside Japanese words."
     });
     for (const [index, rule] of this.plugin.settings.textNormalizationRules.entries()) {
       new Setting(containerEl)
+        .setName(`Rule ${index + 1}`)
+        .setDesc("Replace the first character with the value on the right.")
         .addText((text) => text.setPlaceholder("From").setValue(rule.from).onChange(async (value) => {
           rule.from = Array.from(value)[0] ?? "";
           await this.plugin.saveTextNormalizationRules();
@@ -720,17 +710,26 @@ class ObsidianEveSettingTab extends PluginSettingTab {
           this.display();
         }));
     }
-    new Setting(containerEl).addButton((button) => button.setButtonText("Add conversion rule").onClick(async () => {
-      this.plugin.settings.textNormalizationRules.push({ from: "", to: "" });
-      await this.plugin.saveTextNormalizationRules();
-      this.display();
-    }));
+    new Setting(containerEl)
+      .setName("Add conversion rule")
+      .setDesc("Create another character conversion.")
+      .addButton((button) => button.setButtonText("Add rule").onClick(async () => {
+        this.plugin.settings.textNormalizationRules.push({ from: "", to: "" });
+        await this.plugin.saveTextNormalizationRules();
+        this.display();
+      }));
   }
 
   private renderFolderMappings(containerEl: HTMLElement): void {
     containerEl.createEl("h3", { text: "Cover image rules" });
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Move root-level cover images for notes in a matching folder to an asset folder."
+    });
     for (const [index, mapping] of this.plugin.settings.folderMappings.entries()) {
       new Setting(containerEl)
+        .setName(`Cover rule ${index + 1}`)
+        .setDesc("Match a note folder with its target image folder.")
         .addText((text) => text.setPlaceholder("Note folder").setValue(mapping.noteFolder).onChange(async (value) => {
           mapping.noteFolder = value.trim(); await this.plugin.saveSettings();
         }))
@@ -741,15 +740,24 @@ class ObsidianEveSettingTab extends PluginSettingTab {
           this.plugin.settings.folderMappings.splice(index, 1); await this.plugin.saveSettings(); this.display();
         }));
     }
-    new Setting(containerEl).addButton((button) => button.setButtonText("Add cover rule").onClick(async () => {
-      this.plugin.settings.folderMappings.push({ noteFolder: "", targetFolder: "" }); await this.plugin.saveSettings(); this.display();
-    }));
+    new Setting(containerEl)
+      .setName("Add cover rule")
+      .setDesc("Create another note-folder and image-folder mapping.")
+      .addButton((button) => button.setButtonText("Add rule").onClick(async () => {
+        this.plugin.settings.folderMappings.push({ noteFolder: "", targetFolder: "" }); await this.plugin.saveSettings(); this.display();
+      }));
   }
 
   private renderRelationMappings(containerEl: HTMLElement): void {
     containerEl.createEl("h3", { text: "Related root-note rules" });
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Move a root-level note when another note references it through the selected frontmatter property."
+    });
     for (const [index, mapping] of this.plugin.settings.noteRelationMappings.entries()) {
       new Setting(containerEl)
+        .setName(`Relation rule ${index + 1}`)
+        .setDesc("Match a frontmatter property with its destination folder.")
         .addText((text) => text.setPlaceholder("Property, e.g. studio").setValue(mapping.property).onChange(async (value) => {
           mapping.property = value.trim(); await this.plugin.saveSettings();
         }))
@@ -760,21 +768,26 @@ class ObsidianEveSettingTab extends PluginSettingTab {
           this.plugin.settings.noteRelationMappings.splice(index, 1); await this.plugin.saveSettings(); this.display();
         }));
     }
-    new Setting(containerEl).addButton((button) => button.setButtonText("Add related-note rule").onClick(async () => {
-      this.plugin.settings.noteRelationMappings.push({ property: "", targetFolder: "" }); await this.plugin.saveSettings(); this.display();
-    }));
+    new Setting(containerEl)
+      .setName("Add related-note rule")
+      .setDesc("Create another property and destination-folder mapping.")
+      .addButton((button) => button.setButtonText("Add rule").onClick(async () => {
+        this.plugin.settings.noteRelationMappings.push({ property: "", targetFolder: "" }); await this.plugin.saveSettings(); this.display();
+      }));
 
     new Setting(containerEl)
       .setName("Topic-note target folder")
+      .setDesc("Destination for root-level notes whose filenames end in a question mark.")
       .addText((text) => text.setPlaceholder("Topics").setValue(this.plugin.settings.questionNoteTargetFolder).onChange(async (value) => {
         this.plugin.settings.questionNoteTargetFolder = value.trim(); await this.plugin.saveSettings();
       }));
   }
 
   private renderMetadataSettings(containerEl: HTMLElement): void {
-    containerEl.createEl("h3", { text: "Metadata filling" });
+    containerEl.createEl("h3", { text: "Catalog credentials" });
     new Setting(containerEl)
       .setName("IGDB Client ID")
+      .setDesc("Required together with the Client Secret to fill game metadata.")
       .addText((text) => text.setValue(this.plugin.settings.twitchClientId).onChange(async (value) => {
         this.plugin.settings.twitchClientId = value.trim();
         this.plugin.settings.accessToken = "";
@@ -783,6 +796,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       }));
     new Setting(containerEl)
       .setName("IGDB Client Secret")
+      .setDesc("Stored only in this vault's local plugin settings.")
       .addText((text) => {
         text.inputEl.type = "password";
         text.setValue(this.plugin.settings.twitchClientSecret).onChange(async (value) => {
@@ -802,19 +816,23 @@ class ObsidianEveSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
+    containerEl.createEl("h3", { text: "Result preferences" });
     new Setting(containerEl)
       .setName("Ask before choosing among multiple matches")
+      .setDesc("Show a result picker whenever a catalog search has more than one match.")
       .addToggle((toggle) => toggle.setValue(this.plugin.settings.alwaysAskWhenMultiple).onChange(async (value) => {
         this.plugin.settings.alwaysAskWhenMultiple = value;
         await this.plugin.saveSettings();
       }));
     new Setting(containerEl)
       .setName("Use Traditional Chinese for aliases")
+      .setDesc("Prefer Hong Kong, Taiwan, or Traditional Chinese titles when catalog data provides them.")
       .addToggle((toggle) => toggle.setValue(this.plugin.settings.aliasesInTraditionalChinese).onChange(async (value) => {
         this.plugin.settings.aliasesInTraditionalChinese = value;
         await this.plugin.saveSettings();
       }));
     containerEl.createEl("p", {
+      cls: "setting-item-description obsidian-eve-settings-attribution",
       text: "This product uses the TMDB API but is not endorsed or certified by TMDB."
     });
   }

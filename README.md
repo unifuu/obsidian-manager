@@ -33,7 +33,7 @@ The preview does not intercept pointer input and closes when you click or naviga
 
 Run **Organize vault files** from the Command Palette or use the folder ribbon icon.
 
-**Cover-image rules** map a note folder to a target image folder. A cover is moved only when it is a local image inside the configured image-source folder; leave that source folder blank to use the vault root. Supported formats are PNG, JPG, JPEG, GIF, WebP, BMP, and SVG. Remote and `data:` covers are never moved. Target folders are created as needed, and duplicate filenames receive a numeric suffix rather than overwriting a file.
+**Cover-image rules** map a note folder to a target image folder. Local cover and embedded images are moved only when the image file is stored directly in the vault root; images already inside folders are skipped. Supported formats are PNG, JPG, JPEG, GIF, WebP, BMP, and SVG. Remote and `data:` covers are never moved. Target folders are created as needed, and duplicate filenames receive a numeric suffix rather than overwriting a file.
 
 **Related root-note rules** move root-level Markdown notes when another note references them through a selected frontmatter property. New installations load editable defaults from [`config/organizer-rules.json`](config/organizer-rules.json) for `studio`, `series`, `origin`, and `author`. Root-level Markdown notes whose filenames end in `?` are moved to `🍵 Mindset/Topics` and seeded from `☁️ Infra/Templates/💬 Topic`; other remaining root notes are moved to `🍵 Mindset/Nouns`.
 
@@ -53,7 +53,7 @@ Run **Fill metadata based on note type** with an active note that has a `title` 
 | --- | --- | --- |
 | `type: [[🎮]]` | IGDB | `studio`, `origin`, `platform`, `series`, `released`, `cover`, `aliases` |
 | `type: [[📺]]` | AniList, with Bangumi cover and Traditional Chinese title support | `studio`, `origin`, `episodes`, `released`, `cover`, `aliases` |
-| `type: [[📚]]` | Google Books, with Open Library fallback; Wikidata for author origin when available | `author`, `origin`, `released`, `isbn` (ISBN-13), `cover` |
+| `type: [[📚]]` | Google Books, with Open Library fallback; Wikidata for origin and Traditional Chinese aliases | `author`, `origin`, `released`, `isbn` (ISBN-13), `cover`, `aliases` |
 | `type: [[🎬]]` | TMDB | `origin`, `director`, `series`, `released`, `cover`, `aliases` |
 
 Game lookups require an IGDB Client ID and Client Secret. Movie lookups require a TMDB v3 API key. AniList and book lookups need no credentials. Movie aliases prefer TMDB's Hong Kong, Taiwan, or Singapore Traditional Chinese translation, falling back to a Traditional-Chinese conversion of the mainland China translation. Book lookup supports fiction, literature, nonfiction, and technical books. Use a title in the form `Title - Author` to make any book search more specific. You can choose whether to confirm among multiple matches and whether aliases should use Traditional Chinese.
@@ -65,7 +65,7 @@ When a game or movie belongs to a series, Manager fills `series` only if its nam
 Run **Update progress for active game, anime, or book note** or use the **Open manager panel** ribbon icon. The progress window shows the title and cover, a percentage bar, direct numeric input, and quick increment/decrement controls.
 
 - **Games** use numbered checkboxes under `## Chapters`.
-- **Books** use `chapters` and `progress`, with either a numbered `## Chapters` checklist or a manual chapter total.
+- **Books** use `chapters` and `progress`, with either a numbered `## Chapters` checklist or a manual chapter total. Use the refresh button in the progress window to fetch numbered chapters from Open Library using the note's ISBN, with an exact-title fallback.
 - **Anime** uses `episodes` and `progress`, with either a numbered `## Episodes` checklist or a manual episode total. Refresh episode titles from the tracker when needed.
 
 Finishing every chapter or episode sets `status` to a checked checkbox and sets `finished` to the current date.
@@ -74,7 +74,7 @@ Finishing every chapter or episode sets `status` to a checked checkbox and sets 
 
 Open **Settings → Community plugins → Obsidian Manager** to configure:
 
-- The cover frontmatter property and the permitted local image-source folder.
+- The cover frontmatter property; image organization is limited to the vault root.
 - Cover-image mappings, related root-note rules, and the topic-note target folder.
 - IGDB and TMDB credentials, match-selection behavior, and Traditional Chinese aliases.
 
