@@ -35,13 +35,13 @@ Run **Organize vault files** from the Command Palette or use the folder ribbon i
 
 **Cover-image rules** map a note folder to a target image folder. Local cover and embedded images are moved only when the image file is stored directly in the vault root; images already inside folders are skipped. Supported formats are PNG, JPG, JPEG, GIF, WebP, BMP, and SVG. Remote and `data:` covers are never moved. Target folders are created as needed, and duplicate filenames receive a numeric suffix rather than overwriting a file.
 
-**Related root-note rules** move root-level Markdown notes when another note references them through a selected frontmatter property. New installations load editable defaults from [`config/organizer-rules.json`](config/organizer-rules.json) for `studio`, `series`, `origin`, and `author`. Root-level Markdown notes whose filenames end in `?` are moved to `🍵 Mindset/Topics` and seeded from `☁️ Infra/Templates/💬 Topic`; other remaining root notes are moved to `🍵 Mindset/Nouns`.
+**Related root-note rules** move root-level Markdown notes when another note references them through a selected frontmatter property. New installations load editable defaults from [`config/organizer-rules.json`](config/organizer-rules.json) for `studio`, `series`, `origin`, and `author`. Root-level Markdown notes whose filenames end in `?` are moved to `🍵 Mindset/Topics` and seeded from `☁️ Infras/Templates/💬 Topic`; other remaining root notes are moved to `🍵 Mindset/Nouns`.
 
 ### Daily notes
 
 On a note with `type: [[🗓️]]`, run **Open manager panel** or use the pie-chart ribbon icon. The window lets you select:
 
-- A plain Markdown task for the next chapter or episode of any in-progress game, book, or anime note. Entries are grouped in that order and tasks are appended at the end of `## 📋 Tasks`.
+- A plain Markdown task for the next chapter or episode of any in-progress game, book, or anime note, or a Watch task for an in-progress movie note. Movies appear after anime entries, and tasks are appended at the end of `## 📋 Tasks`.
 
 Obsidian Manager also automatically wraps completed daily-note checklist items in `~~strikethrough~~`, and removes that formatting when an item is unchecked.
 
@@ -58,7 +58,7 @@ Run **Fill metadata based on note type** with an active note that has a `title` 
 
 Game lookups require an IGDB Client ID and Client Secret. Movie lookups require a TMDB v3 API key. AniList and book lookups need no credentials. Movie aliases prefer TMDB's Hong Kong, Taiwan, or Singapore Traditional Chinese translation, falling back to a Traditional-Chinese conversion of the mainland China translation. Book lookup supports fiction, literature, nonfiction, and technical books. Use a title in the form `Title - Author` to make any book search more specific. You can choose whether to confirm among multiple matches and whether aliases should use Traditional Chinese.
 
-When a game or movie belongs to a series, Manager fills `series` only if its name matches an existing note in `☁️ Infra/Options/Series`. It writes a wikilink to that note, preserving its name and emoji prefix; unmatched series are left blank.
+When a game or movie belongs to a series, Manager fills `series` only if its name matches an existing note in `☁️ Infras/Options/Series`. It writes a wikilink to that note, preserving its name and emoji prefix; unmatched series are left blank.
 
 ### Progress tracking
 

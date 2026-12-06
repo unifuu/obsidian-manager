@@ -1,6 +1,6 @@
 {
   "name": "obsidian-manager",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "A personal Obsidian vault manager with hover previews and file organization.",
   "main": "main.js",
   "scripts": {
@@ -11,7 +11,9 @@
     "test:book-chapters": "esbuild tests/book-chapters.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-book-chapters-test.cjs && node /tmp/obsidian-manager-book-chapters-test.cjs",
     "test:traditional-chinese": "esbuild tests/traditional-chinese.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-traditional-chinese-test.cjs && node /tmp/obsidian-manager-traditional-chinese-test.cjs",
     "test:game-search-ranking": "esbuild tests/game-search-ranking.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-search-ranking-test.cjs && node /tmp/obsidian-manager-game-search-ranking-test.cjs",
-    "test:organizer-images": "esbuild tests/organizer-images.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-organizer-images-test.cjs && node /tmp/obsidian-manager-organizer-images-test.cjs"
+    "test:organizer-images": "esbuild tests/organizer-images.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-organizer-images-test.cjs && node /tmp/obsidian-manager-organizer-images-test.cjs",
+    "test:book-origin": "esbuild tests/book-origin.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-book-origin-test.cjs && node /tmp/obsidian-manager-book-origin-test.cjs",
+    "test:movie-origin": "esbuild tests/movie-origin.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-movie-origin-test.cjs && node /tmp/obsidian-manager-movie-origin-test.cjs"
   },
   "author": "unifuu",
   "license": "MIT",

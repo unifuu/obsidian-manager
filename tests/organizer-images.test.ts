@@ -6,6 +6,6 @@ function assertEqual(actual: unknown, expected: unknown, message: string): void 
 
 assertEqual(isRootLevelVaultPath("cover.png"), true, "A root image should be eligible for organization");
 assertEqual(isRootLevelVaultPath("Assets/cover.png"), false, "An image in a folder should be skipped");
-assertEqual(isRootLevelVaultPath("☁️ Infra/Assets/Mindset/cover.png"), false, "Nested asset images should be skipped");
+assertEqual(isRootLevelVaultPath("☁️ Infras/Assets/Mindset/cover.png"), false, "Nested asset images should be skipped");
 
 console.log("Organizer image tests passed.");

@@ -2,6 +2,15 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.14
+
+- Added in-progress movies to Daily Note Planner after anime entries.
+- Updated built-in vault paths for the `☁️ Infras` folder name.
+- Used only the primary work-origin country when filling book metadata.
+- Mapped Russian Empire book origins to the existing Russia country note.
+- Normalized Soviet Union movie origins to Russia.
+- Stopped Book Metadata Filler from populating ISBN fields.
+
 ## 0.1.13
 
 - Preferred Wikidata work-level countries when filling book origins.

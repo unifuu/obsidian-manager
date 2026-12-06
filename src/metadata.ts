@@ -3,6 +3,8 @@ import { resolveSeriesNoteName, SERIES_OPTIONS_FOLDER } from "./series-reference
 import { TMDBClient, TMDBMovieCandidate, TMDBMovieDetails } from "./tmdb";
 import { preferredTraditionalChineseTitle, toTraditional } from "./traditional-chinese";
 import { mergeGameSearchResults } from "./game-search-ranking";
+import { primaryBookOriginCountryId } from "./book-origin";
+import { normalizeMovieOriginCountry } from "./movie-origin";
 
 export interface MetadataSettings {
   twitchClientId: string;
@@ -105,7 +107,6 @@ type GoogleBooksVolume = {
     publishedDate?: string;
     language?: string;
     publisher?: string;
-    industryIdentifiers?: { type?: string; identifier?: string }[];
     imageLinks?: { thumbnail?: string; smallThumbnail?: string };
   };
 };
@@ -127,7 +128,6 @@ type OpenLibraryBook = {
   author_name?: string[];
   first_publish_year?: number;
   cover_i?: number;
-  isbn?: string[];
   language?: string[];
   publisher?: string[];
   edition_key?: string[];
@@ -137,13 +137,13 @@ const GAME_TYPE = "[[🎮]]";
 const ANIME_TYPE = "[[📺]]";
 const BOOK_TYPE = "[[📚]]";
 const MOVIE_TYPE = "[[🎬]]";
-const COUNTRY_OPTIONS_FOLDER = "☁️ Infra/Options/Countries";
+const COUNTRY_OPTIONS_FOLDER = "☁️ Infras/Options/Countries";
 const COUNTRY: Record<number, Country> = {
   840: { code: "US", name: "United States" }, 392: { code: "JP", name: "Japan" }, 826: { code: "GB", name: "United Kingdom" },
   276: { code: "DE", name: "Germany" }, 250: { code: "FR", name: "France" }, 124: { code: "CA", name: "Canada" },
   410: { code: "KR", name: "South Korea" }, 156: { code: "CN", name: "China" }, 158: { code: "TW", name: "Taiwan" },
   344: { code: "HK", name: "Hong Kong" }, 702: { code: "SG", name: "Singapore" }, 616: { code: "PL", name: "Poland" },
-  528: { code: "NL", name: "Netherlands" }
+  528: { code: "NL", name: "Netherlands" }, 643: { code: "RU", name: "Russia" }
 };
 const ANIME_COUNTRY: Record<string, string> = {
   JP: "[[🇯🇵 Japan]]", CN: "[[🇨🇳 China]]", KR: "[[🇰🇷 South Korea]]",
@@ -168,6 +168,7 @@ const HISTORICAL_COUNTRY_NAMES: Record<string, string> = {
   "German Reich": "Germany",
   "West Germany": "Germany",
   "East Germany": "Germany",
+  "Russian Empire": "Russia",
   "United States of America": "United States"
 };
 
@@ -207,12 +208,6 @@ function bookDate(value: string | undefined): string | undefined {
     : `${year}-${month}-${day}`;
 }
 
-function preferredIsbn(values: string[]): string | undefined {
-  return values
-    .map((value) => value.replace(/[^0-9]/g, ""))
-    .find((value) => /^\d{13}$/.test(value));
-}
-
 function hasEndDate(claim: WikidataClaim): boolean {
   return (claim.qualifiers?.P582 ?? []).some((qualifier) => {
     const value = qualifier.datavalue?.value;
@@ -228,12 +223,6 @@ function countryIdsFromCitizenshipClaims(claims: WikidataClaim[]): string[] {
   return relevantClaims
     .map((claim) => (claim.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id)
     .filter((countryId): countryId is string => Boolean(countryId));
-}
-
-function entityIdsFromClaims(claims: Record<string, WikidataClaim[]> | undefined, property: string): string[] {
-  return (claims?.[property] ?? [])
-    .map((claim) => (claim.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id)
-    .filter((entityId): entityId is string => Boolean(entityId));
 }
 
 class ChoiceModal<T extends { label: string; description?: string; coverUrl?: string }> extends FuzzySuggestModal<T> {
@@ -348,7 +337,6 @@ export class MetadataFiller {
       const openLibrary = await this.searchOpenLibraryBooks(candidate.label, candidate.authors.join(", "));
       const matchingBook = openLibrary.find((book) => normalizedTitle(book.label) === normalizedTitle(candidate.label)) ?? openLibrary[0];
       if (matchingBook?.fields.cover && !fields.cover) fields.cover = matchingBook.fields.cover;
-      if (matchingBook?.fields.isbn && !fields.isbn) fields.isbn = matchingBook.fields.isbn;
     } catch (error) {
       console.warn(`Could not find a cover for "${candidate.label}" on Open Library.`, error);
     }
@@ -397,14 +385,13 @@ export class MetadataFiller {
       method: "GET"
     });
     const claims = (response.json as WikidataEntityResponse).entities?.[workId]?.claims;
-    const countryIds = entityIdsFromClaims(claims, "P495");
-    const fallbackIds = countryIds.length ? countryIds : entityIdsFromClaims(claims, "P17");
-    if (!fallbackIds.length) return undefined;
+    const countryId = primaryBookOriginCountryId(claims);
+    if (!countryId) return undefined;
     const countryResponse = await requestUrl({
-      url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbgetentities", ids: fallbackIds.join("|"), props: "labels", languages: "en", format: "json", origin: "*" }).toString()}`,
+      url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbgetentities", ids: countryId, props: "labels", languages: "en", format: "json", origin: "*" }).toString()}`,
       method: "GET"
     });
-    return this.countryOriginFromEntities(fallbackIds, (countryResponse.json as WikidataEntityResponse).entities ?? {});
+    return this.countryOriginFromEntities([countryId], (countryResponse.json as WikidataEntityResponse).entities ?? {});
   }
 
   private countryOriginFromEntities(countryIds: string[], countries: NonNullable<WikidataEntityResponse["entities"]>): string | undefined {
@@ -470,8 +457,6 @@ export class MetadataFiller {
         if (authors.length) fields.author = authors.map(wiki);
         const released = bookDate(info.publishedDate);
         if (released) fields.released = released;
-        const isbn = preferredIsbn((info.industryIdentifiers ?? []).map((identifier) => identifier.identifier ?? ""));
-        if (isbn) fields.isbn = isbn;
         const cover = info.imageLinks?.thumbnail ?? info.imageLinks?.smallThumbnail;
         if (cover) fields.cover = cover.replace(/^http:/, "https:");
         return [{
@@ -497,7 +482,7 @@ export class MetadataFiller {
     const params = new URLSearchParams({
       title,
       limit: "10",
-      fields: "key,title,author_name,first_publish_year,cover_i,isbn,language,publisher,edition_key"
+      fields: "key,title,author_name,first_publish_year,cover_i,language,publisher,edition_key"
     });
     if (author) params.set("author", author);
     const response = await requestUrl({
@@ -514,8 +499,6 @@ export class MetadataFiller {
       const editionKey = book.edition_key?.[0];
       if (authors.length) fields.author = authors.map(wiki);
       if (Number.isSafeInteger(book.first_publish_year)) fields.released = `${book.first_publish_year}-01-01`;
-      const isbn = preferredIsbn(book.isbn ?? []);
-      if (isbn) fields.isbn = isbn;
       if (Number.isSafeInteger(book.cover_i)) fields.cover = `https://covers.openlibrary.org/b/id/${book.cover_i}-L.jpg`;
       else if (editionKey) fields.cover = `https://covers.openlibrary.org/b/olid/${editionKey}-M.jpg?default=false`;
       return [{
@@ -634,8 +617,9 @@ export class MetadataFiller {
 
   private async movieCountryOrigin(movie: TMDBMovieDetails): Promise<string | undefined> {
     if (!movie.originCountryCode) return undefined;
-    const country = Object.values(COUNTRY).find((item) => item.code === movie.originCountryCode)
-      ?? (movie.originCountryName ? { code: movie.originCountryCode, name: movie.originCountryName } : undefined);
+    const source = { code: movie.originCountryCode, name: movie.originCountryName ?? movie.originCountryCode };
+    const normalized = normalizeMovieOriginCountry(source);
+    const country = Object.values(COUNTRY).find((item) => item.code === normalized.code) ?? normalized;
     return country ? await this.createCountryOrigin(country) : undefined;
   }
 

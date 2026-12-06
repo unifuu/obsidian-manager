@@ -1,4 +1,4 @@
-export const SERIES_OPTIONS_FOLDER = "☁️ Infra/Options/Series";
+export const SERIES_OPTIONS_FOLDER = "☁️ Infras/Options/Series";
 
 function normalizedSeriesName(value: string): string {
   return value

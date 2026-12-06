@@ -39,7 +39,7 @@ import { isRootLevelVaultPath } from "./organizer-images";
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 const SHOW_DELAY_MS = 250;
 const HIDE_DELAY_MS = 120;
-const TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infra/Templates/💬 Topic.md";
+const TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Topic.md";
 const ROOT_NOTE_TARGET_FOLDER = "🍵 Mindset/Nouns";
 const TEXT_NORMALIZATION_RULES_CONFIG_PATH = "config/text-normalization-rules.json";
 const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Questions"]);
@@ -50,13 +50,13 @@ interface FolderMapping {
 }
 
 const EMBEDDED_IMAGE_FOLDER_MAPPINGS: readonly FolderMapping[] = [
-  { noteFolder: "🍵 Mindset", targetFolder: "☁️ Infra/Assets/Mindset" },
-  { noteFolder: "Clips", targetFolder: "☁️ Infra/Assets/Clips" },
-  { noteFolder: "Devs", targetFolder: "☁️ Infra/Assets/Devs" },
-  { noteFolder: "Games", targetFolder: "☁️ Infra/Assets/Games" },
-  { noteFolder: "Animes", targetFolder: "☁️ Infra/Assets/Animes" },
-  { noteFolder: "Journals", targetFolder: "☁️ Infra/Assets/Journals" },
-  { noteFolder: "Books", targetFolder: "☁️ Infra/Assets/Books" }
+  { noteFolder: "🍵 Mindset", targetFolder: "☁️ Infras/Assets/Mindset" },
+  { noteFolder: "Clips", targetFolder: "☁️ Infras/Assets/Clips" },
+  { noteFolder: "Devs", targetFolder: "☁️ Infras/Assets/Devs" },
+  { noteFolder: "Games", targetFolder: "☁️ Infras/Assets/Games" },
+  { noteFolder: "Animes", targetFolder: "☁️ Infras/Assets/Animes" },
+  { noteFolder: "Journals", targetFolder: "☁️ Infras/Assets/Journals" },
+  { noteFolder: "Books", targetFolder: "☁️ Infras/Assets/Books" }
 ];
 
 interface RelationMapping {
