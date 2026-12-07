@@ -5,19 +5,25 @@ import { PlayStationProvider } from "./playstation";
 
 export interface GameLibrarySettings {
   psnGameFolder: string;
+  movieLibraryFolder: string;
+  animeLibraryFolder: string;
+  bookLibraryFolder: string;
   psnNpssoSecretId: string;
   psnClientSecretId: string;
 }
 
 export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
   psnGameFolder: "Games",
+  movieLibraryFolder: "Movies",
+  animeLibraryFolder: "Animes",
+  bookLibraryFolder: "Books",
   psnNpssoSecretId: "",
   psnClientSecretId: ""
 };
 
 export function normalizeGameLibrarySettings(input: Partial<GameLibrarySettings>): GameLibrarySettings {
   const read = (key: keyof GameLibrarySettings, fallback: string) => typeof input[key] === "string" ? input[key]!.trim() : fallback;
-  return { psnGameFolder: read("psnGameFolder", "Games"), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", "") };
+  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", "") };
 }
 
 function supported(app: App): boolean {
@@ -29,8 +35,14 @@ export function renderGameLibrarySettings(container: HTMLElement, app: App, sett
     .addText((text) => text.setValue(settings.psnGameFolder).onChange(async (value) => {
       settings.psnGameFolder = value.trim(); await save();
     }));
+  for (const [key, name] of [["movieLibraryFolder", "Movie"], ["animeLibraryFolder", "Anime"], ["bookLibraryFolder", "Book"]] as const) {
+    new Setting(container).setName(`${name} notes folder`).setDesc("Vault-relative folder, including subfolders. The library also recognizes the conventional emoji-prefixed folder when the default folder is missing.")
+      .addText((text) => text.setValue(settings[key]).onChange(async (value) => {
+        settings[key] = value.trim(); await save();
+      }));
+  }
   if (!supported(app)) {
-    container.createEl("p", { text: "PlayStation synchronization requires Obsidian desktop 1.11.4 or later. The game library panel remains available on mobile and older versions." });
+    container.createEl("p", { text: "PlayStation synchronization requires Obsidian desktop 1.11.4 or later. The media library panel remains available on mobile and older versions." });
     return;
   }
   container.createEl("p", { text: "Sync played PlayStation titles into existing game notes. This optional integration uses unofficial PSN endpoints." });
@@ -63,7 +75,7 @@ async function readProperties(app: App, file: TFile): Promise<Frontmatter> {
 async function scopedNotes(app: App, rawFolder: string): Promise<GameNote[]> {
   const input = rawFolder.trim();
   const path = normalizePath(input);
-  if (!input || path === "/" || path === "." || input.split(/[\\/]/).includes("..")) throw new Error("Configure a specific game notes folder in Game Library Sync settings.");
+  if (!input || path === "/" || path === "." || input.split(/[\\/]/).includes("..")) throw new Error("Configure a specific game notes folder in Media Library settings.");
   const folder = app.vault.getAbstractFileByPath(path);
   if (!(folder instanceof TFolder) || folder.isRoot()) throw new Error("The configured game notes folder does not exist.");
   const notes: GameNote[] = [];
@@ -167,7 +179,7 @@ export class GameLibrarySync {
       const settings = { ...this.getSettings() };
       const npsso = settings.psnNpssoSecretId ? this.app.secretStorage.getSecret(settings.psnNpssoSecretId)?.trim() : undefined;
       const secret = settings.psnClientSecretId ? this.app.secretStorage.getSecret(settings.psnClientSecretId)?.trim() : undefined;
-      if (!npsso || !secret) throw new Error("Configure both PlayStation secrets in Game Library Sync settings.");
+      if (!npsso || !secret) throw new Error("Configure both PlayStation secrets in Media Library settings.");
       const notes = await scopedNotes(this.app, settings.psnGameFolder);
       const provider = new PlayStationProvider(desktopRequest);
       const accessToken = await provider.authenticate(npsso, secret);

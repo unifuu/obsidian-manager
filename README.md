@@ -70,17 +70,25 @@ Run **Update progress for active game, anime, or book note** or use the **Open m
 
 Finishing every chapter or episode sets `status` to a checked checkbox and sets `finished` to the current date.
 
-### Game Library panel
+### Media Library panel
 
-Click the gamepad ribbon icon or run **Game Library: Open panel** to open a dedicated workspace tab. The panel reads the Markdown game notes in the configured **Game notes folder** (including subfolders); no additional database or migration is required. It works alongside existing Obsidian Bases.
+Click the library ribbon icon or run **Media Library: Open panel** to open a dedicated workspace tab. The existing **Game Library: Open panel** command opens the Games category. Switch between All, Game, Books, Anime, and Movies without leaving the panel. All opens by default and shows combined totals, completion statistics, category breakdowns, and searchable media cards. Each category initially filters to in-progress items.
 
-- Browse cover cards with title, platform, release year, rating, tracked playtime, last-played date, and chapter progress when present.
-- Search titles and aliases; filter by platform and status; sort by title, last played, playtime, release date, rating, or chapter progress.
-- See library totals, completion rate, tracked playtime, platform counts, and most-played games. Expand **Library statistics** for details.
-- Click a cover or title to open the original note in a separate tab. Use **Update progress** to open the existing Progress Tracker for that game.
-- Use **Sync PSN** on supported desktop versions to fetch PlayStation data and review the existing synchronization preview. The panel refreshes after note changes.
+Each category reads its configured vault-relative notes folder (including subfolders) and recognizes its existing note type. The default movie, anime, and book folders also support conventional emoji-prefixed folder names. Set these paths in **Media Library** settings if needed. No additional database or migration is required, and existing Obsidian Bases continue to work.
 
-The status tabs follow the existing checkbox convention: `status: false` is Playing, `status: true` is Completed, and an unset status is displayed as On hold if the note contains evidence of gameplay, or Not started otherwise. This is a display-only interpretation; the panel does not rewrite status values. Playtime totals count only note values that are present, and platform counts can overlap for multi-platform notes. The panel is available on desktop and mobile; PSN synchronization remains desktop-only.
+| Category | Note type | Card details and actions |
+| --- | --- | --- |
+| Games | `[[🎮]]` | Platforms, playtime, last played, chapter progress, PSN sync |
+| Movies | `[[🎬]]` | Directors, origin, rating, watched status |
+| Anime | `[[📺]]` | Studios, origin, episode progress |
+| Books | `[[📚]]` | Authors, origin, chapter progress |
+
+- Browse cover cards, search titles and aliases as well as creators, filter by status and platform or origin, and sort by category-specific fields.
+- View completion rates and category-specific statistics: game playtime, platform/origin breakdowns, and ratings.
+- Click a cover or title to open the original note in a separate tab. Use **Update progress** for games, anime, and books, or **Mark watched** for movies.
+- Use **Sync PSN** in Games on supported desktop versions. The panel refreshes after note changes.
+
+The panel follows the existing checkbox convention: `status: false` means Playing, Watching, or Reading, and `status: true` means Completed. Unset status is displayed as On hold if there is evidence of progress, or Not started otherwise. Clicking **Mark watched** updates only a movie's status and fills a missing finished date. The library is available on desktop and mobile; PSN synchronization remains desktop-only.
 
 ### Game Library Sync (PlayStation)
 
@@ -88,7 +96,7 @@ Synchronize played titles from your own PSN account with existing Markdown game 
 
 **Setup (Obsidian desktop 1.11.4 or later):**
 
-1. Open Obsidian Manager settings and find **Game Library Sync**. Specify the vault-relative game notes folder (default: `Games`). Only notes in this folder and its subfolders are eligible.
+1. Open Obsidian Manager settings and find **Media Library**. Specify the vault-relative game notes folder (default: `Games`). Only notes in this folder and its subfolders are eligible.
 2. Sign in to [PlayStation](https://www.playstation.com/) using your browser. In that same browser, open [Sony's NPSSO endpoint](https://ca.account.sony.com/api/v1/ssocookie) and copy only the 64-character `npsso` value. Treat this token like a password.
 3. Create or select a local Obsidian secret for **NPSSO token**. Do not put the token in notes, plugin `data.json`, or Git.
 4. Create or select a second local secret for **PSN OAuth client authorization**. Use the community-documented mobile OAuth client's complete `Basic` authorization header value or its client secret (see the [PSN PHP client reference](https://github.com/Tustin/psn-php/blob/master/src/Client.php), in the OAuth token exchange). The shared client credential is not bundled in this repository. This is not your PlayStation password.

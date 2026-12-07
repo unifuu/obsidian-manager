@@ -1,20 +1,27 @@
-import type { Frontmatter } from "./matching";
+import { isMediaNote, type Frontmatter, type MediaKind } from "./matching";
+
+export const MEDIA_ORDER: readonly MediaKind[] = ["game", "book", "anime", "movie"];
 
 export type LibraryStatus = "playing" | "completed" | "on-hold" | "not-started";
-export type LibrarySort = "title" | "last-played" | "playtime" | "released" | "rating" | "progress";
-export interface LibraryGame {
+export type LibrarySort = "title" | "last-played" | "playtime" | "released" | "rating" | "progress" | "finished";
+export interface LibraryItem {
+  kind: MediaKind;
   path: string;
   title: string;
   aliases: string[];
   platforms: string[];
+  origins: string[];
+  creators: string[];
   status: LibraryStatus;
   playtime?: number;
   lastPlayed?: string;
   released?: string;
+  finished?: string;
   rating?: string;
   ratingValue?: number;
   progress?: number;
   chapters?: number;
+  episodes?: number;
   synced?: string;
 }
 
@@ -41,6 +48,7 @@ export function numeric(value: unknown): number | undefined {
 function dateValue(value: unknown): string | undefined {
   const first = Array.isArray(value) ? value[0] : value;
   if (first instanceof Date && Number.isFinite(first.getTime())) return first.toISOString().slice(0, 10);
+  if (typeof first === "number" && Number.isInteger(first) && first >= 1000 && first <= 9999) return String(first);
   if (typeof first !== "string" || !/^\d{4}(?:-\d{2}-\d{2})?(?:T.*)?$/.test(first)) return undefined;
   return first.slice(0, 10);
 }
@@ -60,8 +68,8 @@ export function libraryStatus(properties: Frontmatter): LibraryStatus {
   if (properties.status === true) return "completed";
   if (properties.status === false) return "playing";
   const status = labelValues(properties.status)[0]?.toLowerCase();
-  if (status === "completed" || status === "finished") return "completed";
-  if (status === "playing" || status === "in progress") return "playing";
+  if (status === "completed" || status === "finished" || status === "watched" || status === "read") return "completed";
+  if (status === "playing" || status === "in progress" || status === "watching" || status === "reading") return "playing";
   if (status === "on hold" || status === "paused" || status === "suspended") return "on-hold";
   if (status === "wishlist" || status === "not started" || status === "backlog") return "not-started";
   if (dateValue(properties.finished)) return "completed";
@@ -69,25 +77,34 @@ export function libraryStatus(properties: Frontmatter): LibraryStatus {
   return "not-started";
 }
 
-export function toLibraryGame(path: string, basename: string, properties: Frontmatter): LibraryGame {
+export function toLibraryGame(path: string, basename: string, properties: Frontmatter): LibraryItem {
+  return toLibraryMedia("game", path, basename, properties);
+}
+
+export function toLibraryMedia(kind: MediaKind, path: string, basename: string, properties: Frontmatter): LibraryItem {
   const chapters = numeric(properties.chapters);
+  const episodes = numeric(properties.episodes);
   const progress = numeric(properties.progress);
   return {
-    path, title: labelValues(properties.title)[0] || basename,
+    kind, path, title: labelValues(properties.title)[0] || basename,
     aliases: [...new Set([basename, ...labelValues(properties.aliases)])],
-    platforms: [...new Set(labelValues(properties.platform))],
+    platforms: kind === "game" ? [...new Set(labelValues(properties.platform))] : [],
+    origins: [...new Set(labelValues(properties.origin))],
+    creators: [...new Set(labelValues(properties[kind === "movie" ? "director" : kind === "book" ? "author" : "studio"]))],
     status: libraryStatus(properties),
     playtime: numeric(properties.playtime), lastPlayed: dateValue(properties.last_played),
-    released: dateValue(properties.released), synced: dateValue(properties.synced),
-    progress: progress === undefined ? undefined : Math.floor(progress),
-    chapters: chapters === undefined || chapters < 1 ? undefined : Math.floor(chapters),
+    released: dateValue(properties.released), finished: dateValue(properties.finished), synced: dateValue(properties.synced),
+    progress: kind === "movie" || progress === undefined ? undefined : Math.floor(progress),
+    chapters: kind === "movie" || kind === "anime" || chapters === undefined || chapters < 1 ? undefined : Math.floor(chapters),
+    episodes: kind !== "anime" || episodes === undefined || episodes < 1 ? undefined : Math.floor(episodes),
     ...ratingInfo(properties.rating)
   };
 }
 
-export function progressPercent(game: LibraryGame): number | undefined {
-  if (game.chapters === undefined || game.progress === undefined) return undefined;
-  return Math.min(100, Math.round(game.progress / game.chapters * 100));
+export function progressPercent(game: LibraryItem): number | undefined {
+  const total = game.kind === "anime" ? game.episodes : game.chapters;
+  if (!total || game.progress === undefined) return undefined;
+  return Math.min(100, Math.round(game.progress / total * 100));
 }
 
 function searchText(value: string): string {
@@ -106,16 +123,18 @@ function compareOptionalDate(a: string | undefined, b: string | undefined): numb
   return b.localeCompare(a);
 }
 
-export function filterLibrary(games: LibraryGame[], options: { query: string; status: LibraryStatus | "all"; platform: string; sort: LibrarySort }): LibraryGame[] {
+export function filterLibrary(games: LibraryItem[], options: { query: string; status: LibraryStatus | "all"; platform: string; origin?: string; sort: LibrarySort }): LibraryItem[] {
   const query = searchText(options.query.trim());
   return games.filter((game) => (options.status === "all" || game.status === options.status)
     && (!options.platform || game.platforms.includes(options.platform))
-    && (!query || [game.title, ...game.aliases, ...game.platforms].some((text) => searchText(text).includes(query))))
+    && (!options.origin || game.origins.includes(options.origin))
+    && (!query || [game.title, ...game.aliases, ...game.platforms, ...game.origins, ...game.creators].some((text) => searchText(text).includes(query))))
     .sort((a, b) => {
       let result = 0;
       switch (options.sort) {
         case "playtime": result = compareOptionalNumber(a.playtime, b.playtime); break;
         case "last-played": result = compareOptionalDate(a.lastPlayed, b.lastPlayed); break;
+        case "finished": result = compareOptionalDate(a.finished, b.finished); break;
         case "released": result = compareOptionalDate(a.released, b.released); break;
         case "rating": result = compareOptionalNumber(a.ratingValue, b.ratingValue); break;
         case "progress": result = compareOptionalNumber(progressPercent(a), progressPercent(b)); break;
@@ -124,7 +143,7 @@ export function filterLibrary(games: LibraryGame[], options: { query: string; st
     });
 }
 
-export function librarySummary(games: LibraryGame[]) {
+export function librarySummary(games: LibraryItem[]) {
   const counts = { playing: 0, completed: 0, "on-hold": 0, "not-started": 0 };
   let hours = 0, tracked = 0;
   const platforms = new Map<string, number>();
@@ -137,6 +156,23 @@ export function librarySummary(games: LibraryGame[]) {
     platforms: [...platforms.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) };
 }
 
+export function mediaBreakdown(items: LibraryItem[]) {
+  return MEDIA_ORDER.map((kind) => ({ kind, ...librarySummary(items.filter((item) => item.kind === kind)) }));
+}
+
 export function formatHours(hours: number): string {
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(hours)}h`;
+}
+
+export function originCounts(items: LibraryItem[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const item of items) for (const origin of item.origins) counts.set(origin, (counts.get(origin) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+// Used inside Obsidian's frontmatter transaction; only touch the movie completion fields.
+export function markMovieWatched(properties: Frontmatter, date: string): void {
+  if (!isMediaNote(properties, "movie")) throw new Error("This note is no longer a movie note.");
+  properties.status = true;
+  if (properties.finished === undefined || properties.finished === null || properties.finished === "") properties.finished = date;
 }

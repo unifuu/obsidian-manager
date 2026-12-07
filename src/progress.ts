@@ -1,4 +1,5 @@
 import { addIcon, App, Modal, Notice, Plugin, requestUrl, setIcon, TFile } from "obsidian";
+import { isMediaNote } from "./game-library/matching";
 import { Chapter, chaptersFromTableOfContents, syncChapterChecklist } from "./book-chapters";
 
 const PROGRESS_ICON_ID = "obsidian-eve-progress-checklist";
@@ -18,26 +19,9 @@ type ProgressData = { items: ChecklistItem[]; total: number };
 type OpenLibraryDetails = { title?: string; table_of_contents?: unknown };
 type OpenLibraryBookResponse = Record<string, { details?: OpenLibraryDetails }>;
 
-function noteTypes(frontmatter: Frontmatter): string[] {
-  const rawTypes = frontmatter.type;
-  const types = Array.isArray(rawTypes) ? rawTypes : [rawTypes];
-  return types.flatMap((rawType) => {
-    if (rawType === null || rawType === undefined) return [];
-    return [String(rawType).replace(/^\[\[/, "").replace(/\]\]$/, "").split("|", 1)[0].trim()];
-  });
-}
-
-function isGameNote(frontmatter: Frontmatter): boolean {
-  return noteTypes(frontmatter).some((type) => type === "🎮" || /^game$/i.test(type));
-}
-
-function isAnimeNote(frontmatter: Frontmatter): boolean {
-  return noteTypes(frontmatter).some((type) => type === "📺" || /^anime$/i.test(type));
-}
-
-function isBookNote(frontmatter: Frontmatter): boolean {
-  return noteTypes(frontmatter).some((type) => type === "📚" || /^book$/i.test(type));
-}
+function isGameNote(frontmatter: Frontmatter): boolean { return isMediaNote(frontmatter, "game"); }
+function isAnimeNote(frontmatter: Frontmatter): boolean { return isMediaNote(frontmatter, "anime"); }
+function isBookNote(frontmatter: Frontmatter): boolean { return isMediaNote(frontmatter, "book"); }
 
 function frontmatterText(value: unknown): string {
   const first = Array.isArray(value) ? value[0] : value;
@@ -263,9 +247,9 @@ export class ProgressTracker {
     return true;
   }
 
-  openGameNote(file: TFile): void {
+  openMediaNote(file: TFile): void {
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    if (!isGameNote(frontmatter)) { new Notice("This note is no longer a game note."); return; }
+    if (!isGameNote(frontmatter) && !isAnimeNote(frontmatter) && !isBookNote(frontmatter)) { new Notice("This note does not support progress tracking."); return; }
     void this.open(file, frontmatter);
   }
 

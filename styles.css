@@ -205,8 +205,9 @@
 .manager-library-status.is-completed { color: var(--color-green); }
 .manager-library-status.is-on-hold { color: var(--color-orange); }
 .manager-library-card-body { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
-.manager-library-title { display: block; text-align: left; white-space: normal; font-weight: 650; font-size: var(--font-ui-small); height: auto; padding: 0; border-radius: 0; justify-content: flex-start; box-shadow: none; background: transparent; line-height: 1.35; overflow-wrap: anywhere; }
-.manager-library-title:hover { color: var(--text-accent); background: transparent; }
+.manager-library button.manager-library-title { display: block; text-align: left; white-space: normal; font-weight: 650; font-size: var(--font-ui-small); height: auto; padding: 0; border-radius: 0; justify-content: flex-start; border: none !important; box-shadow: none !important; background: transparent !important; color: var(--text-accent) !important; line-height: 1.35; overflow-wrap: anywhere; }
+.manager-library button.manager-library-title:hover { text-decoration: underline; }
+.manager-library button.manager-library-title:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 .manager-library-platforms { line-height: 1.3; overflow-wrap: anywhere; }
 .manager-library-card-metadata { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
 .manager-library-rating { color: var(--color-yellow); }
@@ -218,3 +219,17 @@
   .manager-library-grid { grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr)); gap: 9px; }
   .manager-library-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.manager-library-categories { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.manager-library-categories button { display: flex; align-items: center; gap: 7px; flex: 1 1 100px; height: auto; padding: 10px 12px; border-radius: var(--library-card-radius); border: 1px solid var(--background-modifier-border); background: var(--background-secondary); box-shadow: none; color: var(--text-muted); }
+.manager-library-categories button span:first-child { display: flex; }
+.manager-library-categories button.is-active { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent); font-weight: 600; }
+.manager-library-card-metadata:empty { display: none; }
+
+.manager-library-overview { margin: 10px 0 16px; }
+.manager-library-overview-card { display: block; height: auto; text-align: left; min-width: 0; white-space: normal; box-shadow: none; }
+.manager-library-overview-card:hover { border-color: var(--interactive-accent); }
+.manager-library-overview-card .manager-library-bar { margin-top: 8px; }
+.manager-library-overview-label, .manager-library-item-type { display: flex; align-items: center; gap: 5px; }
+.manager-library-overview-label span:first-child, .manager-library-item-type span:first-child { display: flex; }
+.manager-library-item-type svg { width: 13px; height: 13px; }

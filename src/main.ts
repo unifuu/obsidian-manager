@@ -172,9 +172,9 @@ export default class ObsidianEvePlugin extends Plugin {
     const gameLibrarySync = new GameLibrarySync(this.app, () => this.settings);
     gameLibrarySync.register(this);
     registerGameLibraryView(this, {
-      getFolder: () => this.settings.psnGameFolder,
+      getFolder: (kind) => ({ game: this.settings.psnGameFolder, movie: this.settings.movieLibraryFolder, anime: this.settings.animeLibraryFolder, book: this.settings.bookLibraryFolder })[kind],
       getCoverField: () => this.settings.coverField,
-      openProgress: (file) => this.progressTracker.openGameNote(file),
+      openProgress: (file) => this.progressTracker.openMediaNote(file),
       canSync: () => gameLibrarySync.canSync(),
       sync: () => { void gameLibrarySync.sync(); }
     });
@@ -670,7 +670,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     );
     this.renderMetadataSettings(metadata);
 
-    const gameLibrary = this.renderSection(containerEl, "Game Library Sync", "Synchronize PlayStation gameplay data with existing Markdown game notes.");
+    const gameLibrary = this.renderSection(containerEl, "Media Library", "Browse your games, movies, anime, and books. Optionally synchronize PlayStation gameplay data.");
     renderGameLibrarySettings(gameLibrary, this.app, this.plugin.settings, () => this.plugin.saveSettings());
   }
 

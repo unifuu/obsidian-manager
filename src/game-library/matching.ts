@@ -32,8 +32,16 @@ function strings(value: unknown): string[] {
   });
 }
 
+export type MediaKind = "game" | "movie" | "anime" | "book";
+
+const MEDIA_TYPES: Record<MediaKind, string> = { game: "🎮", movie: "🎬", anime: "📺", book: "📚" };
+
+export function isMediaNote(properties: Frontmatter, kind: MediaKind): boolean {
+  return strings(properties.type).some((type) => type === MEDIA_TYPES[kind] || type.toLowerCase() === kind);
+}
+
 export function isGameNote(properties: Frontmatter): boolean {
-  return strings(properties.type).some((type) => type === "🎮" || type.toLowerCase() === "game");
+  return isMediaNote(properties, "game");
 }
 
 export function normalizeTitle(title: string): string {

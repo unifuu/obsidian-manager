@@ -2,6 +2,16 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.16
+
+- Styled Media Library card titles as accent-colored text without a button background.
+
+- Refined the Media Library with a library icon, an in-progress default filter, and hidden empty playtime labels.
+
+- Added an All media overview with combined statistics and cards, and ordered tabs as All, Game, Books, Anime, and Movies.
+
+- Expanded the Game Library into a unified Media Library with Movies, Anime, and Books, category-specific filters and statistics, and note-backed movie completion and episode or chapter progress.
+
 ## 0.1.15
 
 - Added a note-backed Game Library workspace panel with cover cards, search, filters, sorting, statistics, progress tracking, and PlayStation sync access.
