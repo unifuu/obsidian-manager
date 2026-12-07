@@ -39,6 +39,12 @@ Run **Organize vault files** from the Command Palette or use the folder ribbon i
 
 ### Daily notes
 
+The dashboard has five tabs: Today, Stream, Review, Clips, and Overview. Stream groups entries beginning with a 24-hour timestamp by date, newest first. Review displays previous note bodies without YAML properties. Clips collects HTTP(S) links, #clip-tagged lines, and content under Clips, Links, or Interesting Information headings. Overview shows per-day task and tracker completion, timestamped entry and clip counts, and logged activity time for configured activity properties. Historical tabs are read-only and load in batches of ten notes, with clickable dates to open the source.
+
+Use the calendar-check ribbon icon or **Open Today dashboard** to open a focused view of today’s daily note (named `YYYY-MM-DD` and marked with `type: [[🗓️]]`). Use the week strip to browse dates, with a Today button to return to the current day. The summary shows task counts. Quick capture on the current day adds tasks to Tasks and timestamped thoughts to Confessions. Tasks, Trackers, and Confessions display their existing Markdown sections, including nested headings. Use Edit section to update the original Markdown or Open note to edit in Obsidian. Properties and unrelated sections are preserved.
+
+Use the calendar ribbon icon or the **Open journals** command to browse daily notes in a continuous, newest-first feed. Notes marked with `type: [[🗓️]]` show only their rendered Markdown body, without properties. Older notes load as you scroll; click a date to open its source note or use the refresh button to reload the feed.
+
 On a note with `type: [[🗓️]]`, run **Open manager panel** or use the pie-chart ribbon icon. The window lets you select:
 
 - A plain Markdown task for the next chapter or episode of any in-progress game, book, or anime note, or a Watch task for an in-progress movie note. Movies appear after anime entries, and tasks are appended at the end of `## 📋 Tasks`.

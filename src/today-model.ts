@@ -1,0 +1,60 @@
+export type TodaySection = "tasks" | "trackers" | "confessions";
+
+export interface NoteSection {
+  kind: TodaySection;
+  start: number;
+  end: number;
+  body: string;
+}
+
+export const SECTION_TITLES: Record<TodaySection, string> = {
+  tasks: "📋 Tasks", trackers: "Trackers", confessions: "Confessions"
+};
+
+export function localDay(now: Date): string {
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+}
+
+export function isoWeek(now: Date): number {
+  const date = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
+  const start = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  return Math.ceil(((date.getTime() - start.getTime()) / 86400000 + 1) / 7);
+}
+
+export function findSections(source: string, bodyStart: number): NoteSection[] {
+  const headings: { start: number; end: number; level: number; kind?: TodaySection }[] = [];
+  let offset = bodyStart;
+  let fence: string | undefined;
+  for (const line of source.slice(bodyStart).match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+    } else if (!fence) {
+      const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)\s*$/);
+      if (heading) {
+        const label = heading[2].replace(/[^a-zA-Z ]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+        const kind = /^(tasks?|task area)$/.test(label) ? "tasks" : /^trackers?$/.test(label) ? "trackers" : /^confessions?$/.test(label) ? "confessions" : undefined;
+        headings.push({ start: offset, end: offset + line.length, level: heading[1].length, kind });
+      }
+    }
+    offset += line.length;
+  }
+  return headings.flatMap((heading, index) => {
+    if (!heading.kind) return [];
+    const end = headings.slice(index + 1).find(next => next.level <= heading.level)?.start ?? source.length;
+    return [{ kind: heading.kind, start: heading.end, end, body: source.slice(heading.end, end) }];
+  });
+}
+
+export function appendEntry(source: string, bodyStart: number, kind: TodaySection, entry: string): string {
+  const newline = source.includes("\r\n") ? "\r\n" : "\n";
+  const section = findSections(source, bodyStart).find(item => item.kind === kind);
+  const insertion = section?.end ?? source.length;
+  const before = source.slice(0, insertion);
+  const after = source.slice(insertion);
+  const gap = before.endsWith(newline + newline) || !before ? "" : before.endsWith(newline) ? newline : newline + newline;
+  const heading = section ? "" : "## " + SECTION_TITLES[kind] + newline + newline;
+  return before + gap + heading + entry + newline + (after ? newline : "") + after;
+}

@@ -233,3 +233,100 @@
 .manager-library-overview-label, .manager-library-item-type { display: flex; align-items: center; gap: 5px; }
 .manager-library-overview-label span:first-child, .manager-library-item-type span:first-child { display: flex; }
 .manager-library-item-type svg { width: 13px; height: 13px; }
+
+.manager-journals-view {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 !important;
+}
+.manager-journals-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.manager-journals-toolbar h2 { margin: 0; font-size: var(--font-ui-medium); }
+.manager-journals-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.manager-journals-feed { max-width: 850px; margin: 0 auto; padding: 16px clamp(16px, 5vw, 48px) 48px; }
+.manager-journals-entry { padding: 24px 0; overflow-wrap: anywhere; }
+.manager-journals-entry + .manager-journals-entry { border-top: 1px solid var(--background-modifier-border); }
+.manager-journals-entry > h1 { margin: 0 0 18px; }
+.manager-journals-title {
+  white-space: normal;
+  text-align: left;
+  font: inherit;
+  height: auto;
+  padding: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-normal);
+  cursor: pointer;
+}
+.manager-journals-title:hover { color: var(--text-accent); }
+.manager-journals-body img { max-width: 100%; }
+.manager-journals-more { display: block; margin: 16px auto; }
+
+/* Today dashboard: theme-aware, spacious date navigation and quiet cards. */
+.manager-today-view { overflow-y: auto; background: var(--background-primary); }
+.manager-today-page { max-width: 850px; margin: 0 auto; padding: clamp(16px, 4vw, 40px) clamp(12px, 4vw, 40px) 56px; }
+.manager-today-header, .manager-today-section-header, .manager-today-actions {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.manager-today-header, .manager-today-section-header { justify-content: space-between; }
+.manager-today-header h1 { margin: 0 0 6px; font-size: clamp(28px, 5vw, 40px); line-height: 1.15; font-weight: 730; letter-spacing: -0.035em; }
+.manager-today-muted { color: var(--text-muted); font-size: var(--font-ui-small); }
+.manager-today-actions button { border-radius: 999px; }
+.manager-today-calendar { display: flex; align-items: center; gap: 4px; margin: 22px 0; }
+.manager-today-date-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: 1; gap: clamp(2px, 1vw, 8px); }
+.manager-today-page button.manager-today-calendar-arrow { flex: none; padding: 0; width: 24px; background: transparent; box-shadow: none; color: var(--text-muted); }
+.manager-today-page button.manager-today-date { min-width: 0; height: auto; min-height: 60px; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 8px 0; border-radius: 18px; background: transparent; box-shadow: none; color: var(--text-muted); }
+.manager-today-page button.manager-today-date:hover { background: var(--background-modifier-hover); }
+.manager-today-date-number { font-size: 1.3em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.manager-today-date-weekday { font-size: var(--font-ui-smaller); }
+.manager-today-page button.manager-today-date.is-today:not(.is-selected) { color: var(--text-accent); }
+.manager-today-page button.manager-today-date.is-selected { background: var(--interactive-accent); color: var(--text-on-accent); }
+.manager-today-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); padding: 14px 16px; border-radius: 16px; margin: 18px 0; }
+.manager-today-summary-title { font-weight: 600; margin-right: 4px; }
+.manager-today-pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 5px 10px; background: var(--background-modifier-hover); color: var(--text-muted); font-size: var(--font-ui-small); }
+.manager-today-pill > span:first-child, .manager-today-section-header h2 > span:first-child { display: flex; align-items: center; }
+.manager-today-pill svg { width: 14px; height: 14px; }
+.manager-today-composer { margin: 22px 0 28px; border: 1px solid var(--background-modifier-border); padding: 16px; border-radius: 18px; }
+.manager-today-page h2 { font-size: 1.1em; margin: 0 0 10px; font-weight: 650; }
+.manager-today-page textarea { width: 100%; min-height: 94px; resize: vertical; padding: 12px; border-radius: 12px; font-family: inherit; }
+.manager-today-composer textarea { background: var(--background-secondary); border: none; }
+.manager-today-composer .manager-today-actions { justify-content: flex-end; margin-top: 10px; }
+.manager-today-section { margin: 28px 0; }
+.manager-today-section-header { margin-bottom: 8px; }
+.manager-today-section-header h2 { display: flex; gap: 8px; align-items: center; }
+.manager-today-section-header h2 svg { width: 17px; height: 17px; color: var(--text-muted); }
+.manager-today-panel { background: var(--background-secondary); border: 1px solid var(--background-modifier-border); padding: 12px 16px; border-radius: 16px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.manager-today-section-tasks .manager-today-panel { background: transparent; border-color: transparent; padding: 0 4px; }
+.manager-today-panel .markdown-rendered { overflow-wrap: anywhere; }
+.manager-today-section-tasks .task-list-item { padding-block: 6px; }
+.manager-today-panel .task-list-item-checkbox { border-radius: 7px; width: 18px; height: 18px; margin-inline-end: 8px; }
+.manager-today-panel .task-list-item-checkbox:disabled { opacity: 1; }
+.manager-today-edit { font-size: var(--font-ui-small); margin-top: 8px; box-shadow: none; color: var(--text-muted); }
+
+.manager-today-tabs { display: flex; gap: 4px; overflow-x: auto; margin: 22px 0 10px; padding: 4px; border-radius: 14px; background: var(--background-secondary); }
+.manager-today-page .manager-today-tabs button { flex: 1 0 auto; min-width: 0; padding: 8px 12px; height: auto; border-radius: 10px; background: transparent; box-shadow: none; color: var(--text-muted); }
+.manager-today-page .manager-today-tabs button.is-active { background: var(--background-primary); color: var(--text-accent); font-weight: 650; }
+.manager-history-description { margin: 16px 0 24px; }
+.manager-history-day { padding: 20px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.manager-history-day-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.manager-today-page .manager-history-day-title { font-size: 1.1em; font-weight: 650; color: var(--text-normal); text-align: left; white-space: normal; background: transparent; box-shadow: none; height: auto; padding: 0; }
+.manager-today-page .manager-history-day-title:hover { color: var(--text-accent); }
+.manager-history-stream-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; margin: 0 0 4px; }
+.manager-history-time { color: var(--text-muted); font-size: var(--font-ui-small); font-variant-numeric: tabular-nums; padding-top: 10px; text-align: right; }
+.manager-history-stream-content { position: relative; border-left: 1px solid var(--background-modifier-border); padding: 8px 0 8px 16px; overflow-wrap: anywhere; }
+.manager-history-stream-content::before { content: ""; position: absolute; top: 15px; left: -4px; width: 7px; height: 7px; background: var(--interactive-accent); border-radius: 50%; }
+.manager-history-stream-content > :first-child, .manager-history-clip > :first-child { margin-top: 0; }
+.manager-history-stream-content > :last-child, .manager-history-clip > :last-child { margin-bottom: 0; }
+.manager-history-clip { background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 12px; padding: 12px 16px; margin: 8px 0; overflow-wrap: anywhere; }
+.manager-history-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.manager-history-stat { background: var(--background-secondary); border-radius: 12px; padding: 14px; }
+.manager-history-value { font-size: 1.5em; font-weight: 650; font-variant-numeric: tabular-nums; }
+.manager-history-more { margin: 12px auto; display: block; }
+.manager-history-more[hidden] { display: none; }

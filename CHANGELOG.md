@@ -2,6 +2,11 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.17
+
+- Added a scrolling Journals view and a Today dashboard with quick capture, date navigation, and editable daily note sections.
+- Added Stream, Review, Clips, and Overview tabs for browsing journal history and activity summaries.
+
 ## 0.1.16
 
 - Styled Media Library card titles as accent-colored text without a button background.

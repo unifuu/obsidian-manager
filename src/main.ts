@@ -27,6 +27,8 @@ import {
 } from "./metadata";
 import { ProgressTracker } from "./progress";
 import { registerDailyTaskFormatting } from "./daily-tasks";
+import { registerJournalsView } from "./journals-view";
+import { registerTodayView } from "./today-view";
 import { PropertyHistoryCleaner } from "./property-cleanup";
 import {
   DEFAULT_TEXT_NORMALIZATION_RULES,
@@ -121,6 +123,8 @@ export default class ObsidianEvePlugin extends Plugin {
     await this.loadSettings();
     this.installHoverPreview();
     registerDailyTaskFormatting(this, this.app);
+    registerJournalsView(this);
+    registerTodayView(this, () => this.settings);
 
     this.addCommand({
       id: "organize-vault-files",
