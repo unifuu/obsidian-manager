@@ -161,3 +161,60 @@
     align-items: flex-start;
   }
 }
+
+.manager-psn-sync-modal { width: min(680px, 95vw); }
+.manager-psn-sync-list { max-height: 55vh; overflow-y: auto; }
+.manager-psn-sync-item { padding: 12px; border-bottom: 1px solid var(--background-modifier-border); overflow-wrap: anywhere; }
+.manager-psn-sync-title { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.manager-psn-sync-title label { flex-shrink: 0; }
+.manager-psn-sync-item p, .manager-psn-sync-item ul { margin: 5px 0; }
+
+/* Game Library: note-backed, responsive workspace view. */
+.manager-library { padding: clamp(12px, 3vw, 28px); overflow-y: auto; --library-card-radius: 10px; }
+.manager-library-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.manager-library-header h2 { margin: 0; font-size: 1.7em; }
+.manager-library-header p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--font-ui-small); }
+.manager-library-actions { display: flex; align-items: center; gap: 8px; }
+.manager-library-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 10px; }
+.manager-library-metric { min-width: 0; padding: 14px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); border-radius: var(--library-card-radius); }
+.manager-library-metric-label { font-size: var(--font-ui-small); color: var(--text-muted); }
+.manager-library-metric-value { font-size: clamp(1.35rem, 2.5vw, 1.85rem); font-weight: 700; line-height: 1.35; margin: 4px 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.manager-library-muted { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.manager-library-stats { margin: 12px 0 16px; border: 1px solid var(--background-modifier-border); border-radius: var(--library-card-radius); padding: 10px 14px; }
+.manager-library-stats > summary { cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.manager-library-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 24px; margin: 10px 0 4px; }
+.manager-library-breakdown h4 { margin: 6px 0 12px; }
+.manager-library-stat-row { display: flex; justify-content: space-between; gap: 12px; margin: 5px 0; font-size: var(--font-ui-small); }
+.manager-library-stat-row span:last-child { flex-shrink: 0; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.manager-library-tabs { display: flex; flex-wrap: wrap; gap: 5px; border-bottom: 1px solid var(--background-modifier-border); padding: 0 0 10px; }
+.manager-library-tabs button { background: transparent; box-shadow: none; color: var(--text-muted); padding: 7px 10px; height: auto; border-radius: 6px; font-size: var(--font-ui-small); }
+.manager-library-tabs button.is-active { color: var(--text-on-accent); background: var(--interactive-accent); font-weight: 600; }
+.manager-library-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0 0; }
+.manager-library-filters input { flex: 1 1 180px; min-width: 0; }
+.manager-library-filters select { flex: 0 1 auto; max-width: 100%; }
+.manager-library-results { font-size: var(--font-ui-smaller); color: var(--text-muted); margin: 10px 0 13px; }
+.manager-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 14px; align-items: start; }
+.manager-library-card { min-width: 0; position: relative; overflow: hidden; border-radius: var(--library-card-radius); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); }
+.manager-library-cover-button { display: block; position: relative; width: 100%; height: auto; aspect-ratio: 3 / 4; padding: 0; border-radius: 0; background: var(--background-modifier-border); box-shadow: none; overflow: hidden; }
+.manager-library-cover-button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.manager-library-cover-button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.manager-library-cover-placeholder { display: grid; width: 100%; height: 100%; place-items: center; color: var(--text-muted); }
+.manager-library-cover-placeholder svg { width: 32%; height: auto; max-width: 70px; opacity: 0.5; }
+.manager-library-status { position: absolute; pointer-events: none; left: 8px; top: 8px; font-weight: 600; padding: 3px 7px; border-radius: 5px; background: var(--background-primary); color: var(--text-normal); font-size: 11px; border: 1px solid var(--background-modifier-border); }
+.manager-library-status.is-playing { color: var(--color-blue); }
+.manager-library-status.is-completed { color: var(--color-green); }
+.manager-library-status.is-on-hold { color: var(--color-orange); }
+.manager-library-card-body { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.manager-library-title { display: block; text-align: left; white-space: normal; font-weight: 650; font-size: var(--font-ui-small); height: auto; padding: 0; border-radius: 0; justify-content: flex-start; box-shadow: none; background: transparent; line-height: 1.35; overflow-wrap: anywhere; }
+.manager-library-title:hover { color: var(--text-accent); background: transparent; }
+.manager-library-platforms { line-height: 1.3; overflow-wrap: anywhere; }
+.manager-library-card-metadata { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
+.manager-library-rating { color: var(--color-yellow); }
+.manager-library-bar { width: 100%; display: block; height: 6px; accent-color: var(--interactive-accent); }
+.manager-library-progress-action { margin-top: 4px; box-shadow: none; height: auto; padding: 6px; font-size: var(--font-ui-smaller); border: 1px solid var(--background-modifier-border); }
+.manager-library-empty { grid-column: 1/-1; text-align: center; padding: 30px 12px; color: var(--text-muted); }
+.manager-library-empty svg { width: 32px; height: 32px; }
+@media (max-width: 420px) {
+  .manager-library-grid { grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr)); gap: 9px; }
+  .manager-library-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

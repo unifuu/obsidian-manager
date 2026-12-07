@@ -2,6 +2,12 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.15
+
+- Added a note-backed Game Library workspace panel with cover cards, search, filters, sorting, statistics, progress tracking, and PlayStation sync access.
+- Added desktop PlayStation game library synchronization with local secret references, conservative note matching, and a selectable update preview for playtime and last-played dates.
+- Fixed Dev embedded-image organization for the `💻 Devs` folder.
+
 ## 0.1.14
 
 - Added in-progress movies to Daily Note Planner after anime entries.

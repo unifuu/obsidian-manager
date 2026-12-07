@@ -1,6 +1,6 @@
 {
   "name": "obsidian-manager",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "A personal Obsidian vault manager with hover previews and file organization.",
   "main": "main.js",
   "scripts": {
@@ -13,7 +13,9 @@
     "test:game-search-ranking": "esbuild tests/game-search-ranking.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-search-ranking-test.cjs && node /tmp/obsidian-manager-game-search-ranking-test.cjs",
     "test:organizer-images": "esbuild tests/organizer-images.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-organizer-images-test.cjs && node /tmp/obsidian-manager-organizer-images-test.cjs",
     "test:book-origin": "esbuild tests/book-origin.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-book-origin-test.cjs && node /tmp/obsidian-manager-book-origin-test.cjs",
-    "test:movie-origin": "esbuild tests/movie-origin.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-movie-origin-test.cjs && node /tmp/obsidian-manager-movie-origin-test.cjs"
+    "test:movie-origin": "esbuild tests/movie-origin.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-movie-origin-test.cjs && node /tmp/obsidian-manager-movie-origin-test.cjs",
+    "test:game-library-sync": "esbuild tests/game-library-sync.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-library-sync-test.cjs && node /tmp/obsidian-manager-game-library-sync-test.cjs",
+    "test:game-library-view": "esbuild tests/game-library-view.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-library-view-test.cjs && node /tmp/obsidian-manager-game-library-view-test.cjs"
   },
   "author": "unifuu",
   "license": "MIT",

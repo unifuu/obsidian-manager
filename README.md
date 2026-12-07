@@ -70,6 +70,43 @@ Run **Update progress for active game, anime, or book note** or use the **Open m
 
 Finishing every chapter or episode sets `status` to a checked checkbox and sets `finished` to the current date.
 
+### Game Library panel
+
+Click the gamepad ribbon icon or run **Game Library: Open panel** to open a dedicated workspace tab. The panel reads the Markdown game notes in the configured **Game notes folder** (including subfolders); no additional database or migration is required. It works alongside existing Obsidian Bases.
+
+- Browse cover cards with title, platform, release year, rating, tracked playtime, last-played date, and chapter progress when present.
+- Search titles and aliases; filter by platform and status; sort by title, last played, playtime, release date, rating, or chapter progress.
+- See library totals, completion rate, tracked playtime, platform counts, and most-played games. Expand **Library statistics** for details.
+- Click a cover or title to open the original note in a separate tab. Use **Update progress** to open the existing Progress Tracker for that game.
+- Use **Sync PSN** on supported desktop versions to fetch PlayStation data and review the existing synchronization preview. The panel refreshes after note changes.
+
+The status tabs follow the existing checkbox convention: `status: false` is Playing, `status: true` is Completed, and an unset status is displayed as On hold if the note contains evidence of gameplay, or Not started otherwise. This is a display-only interpretation; the panel does not rewrite status values. Playtime totals count only note values that are present, and platform counts can overlap for multi-platform notes. The panel is available on desktop and mobile; PSN synchronization remains desktop-only.
+
+### Game Library Sync (PlayStation)
+
+Synchronize played titles from your own PSN account with existing Markdown game notes. The MVP does not import new notes, synchronize unplayed purchases, retrieve trophies, or create a separate library dashboard.
+
+**Setup (Obsidian desktop 1.11.4 or later):**
+
+1. Open Obsidian Manager settings and find **Game Library Sync**. Specify the vault-relative game notes folder (default: `Games`). Only notes in this folder and its subfolders are eligible.
+2. Sign in to [PlayStation](https://www.playstation.com/) using your browser. In that same browser, open [Sony's NPSSO endpoint](https://ca.account.sony.com/api/v1/ssocookie) and copy only the 64-character `npsso` value. Treat this token like a password.
+3. Create or select a local Obsidian secret for **NPSSO token**. Do not put the token in notes, plugin `data.json`, or Git.
+4. Create or select a second local secret for **PSN OAuth client authorization**. Use the community-documented mobile OAuth client's complete `Basic` authorization header value or its client secret (see the [PSN PHP client reference](https://github.com/Tustin/psn-php/blob/master/src/Client.php), in the OAuth token exchange). The shared client credential is not bundled in this repository. This is not your PlayStation password.
+5. Run **Game Library: Sync PlayStation games** from the Command Palette. Review the proposed field changes, deselect any unwanted rows, then apply the selected updates.
+
+The command retrieves paginated played-game history and matches `type: [[🎮]]` or `type: game` notes first by `psn_id`, then by exact normalized title or alias. Notes explicitly associated only with non-PlayStation platforms are excluded from title matching. Ambiguous matches and conflicting edition IDs are skipped. To link an unmatched title manually, set the correct note's `psn_id` to the identifier shown in the preview and run the command again.
+
+| Property | Type | Meaning |
+| --- | --- | --- |
+| `psn_id` | Text | PSN title/edition identifier |
+| `playtime` | Number | Cumulative hours, rounded to two decimal places |
+| `last_played` | Date | Local calendar date of the most recent play session |
+| `synced` | Date | Date the selected note's synchronization was applied |
+
+Missing remote values never clear existing fields. Other properties, including chapter progress, status, ratings, and dates, and the note body remain unchanged. Repeated synchronization updates the existing notes rather than creating duplicates. The synchronized properties can be used in Bases and on mobile without connecting PSN there.
+
+**Privacy and compatibility:** The integration uses unofficial, community-documented PlayStation endpoints, which may change at any time. Tokens are sent only to Sony/PlayStation HTTPS endpoints; redirects are not followed. The plugin stores secret references only, using Obsidian's device-local SecretStorage API for credential values (its at-rest encryption depends on Obsidian). Access tokens stay in memory for the current sync. Remove the local secrets from Obsidian's secret settings to disconnect, or renew an expired NPSSO token there. No background synchronization or telemetry is introduced. On older Obsidian versions and mobile, the existing Manager features remain available; the PSN sync command is disabled. The provider implementation follows the [community PSN API documentation](https://psn-api.achievements.app/api-docs/users) and the feature design is inspired by [Gameeer](https://github.com/houjoe0829/obsidian-gameeer).
+
 ## Settings
 
 Open **Settings → Community plugins → Obsidian Manager** to configure:

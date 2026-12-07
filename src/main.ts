@@ -34,7 +34,9 @@ import {
   normalizeTextNormalizationRules,
   TextNormalizationRule
 } from "./text-normalization";
-import { isRootLevelVaultPath } from "./organizer-images";
+import { registerGameLibraryView } from "./game-library/library-view";
+import { DEFAULT_GAME_LIBRARY_SETTINGS, GameLibrarySettings, GameLibrarySync, normalizeGameLibrarySettings, renderGameLibrarySettings } from "./game-library/sync";
+import { isRootLevelVaultPath, isVaultPathInFolder } from "./organizer-images";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 const SHOW_DELAY_MS = 250;
@@ -52,7 +54,7 @@ interface FolderMapping {
 const EMBEDDED_IMAGE_FOLDER_MAPPINGS: readonly FolderMapping[] = [
   { noteFolder: "🍵 Mindset", targetFolder: "☁️ Infras/Assets/Mindset" },
   { noteFolder: "Clips", targetFolder: "☁️ Infras/Assets/Clips" },
-  { noteFolder: "Devs", targetFolder: "☁️ Infras/Assets/Devs" },
+  { noteFolder: "💻 Devs", targetFolder: "☁️ Infras/Assets/Devs" },
   { noteFolder: "Games", targetFolder: "☁️ Infras/Assets/Games" },
   { noteFolder: "Animes", targetFolder: "☁️ Infras/Assets/Animes" },
   { noteFolder: "Journals", targetFolder: "☁️ Infras/Assets/Journals" },
@@ -69,7 +71,7 @@ interface OrganizerRuleDefaults {
   questionNoteTargetFolder: string;
 }
 
-interface ObsidianEveSettings extends ActivitySettings, MetadataSettings {
+interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLibrarySettings {
   coverField: string;
   imagesSourceFolder: string;
   textNormalizationRules: TextNormalizationRule[];
@@ -87,7 +89,8 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   ],
   questionNoteTargetFolder: "",
   ...DEFAULT_ACTIVITY_SETTINGS,
-  ...DEFAULT_METADATA_SETTINGS
+  ...DEFAULT_METADATA_SETTINGS,
+  ...DEFAULT_GAME_LIBRARY_SETTINGS
 };
 
 function isImageFile(file: TFile | null): file is TFile {
@@ -103,10 +106,6 @@ function extractLinkPath(value: unknown): string | null {
   const markdownLink = path.match(/^!?\[.*?\]\((.+?)\)$/);
   if (markdownLink) path = markdownLink[1];
   return path.trim() || null;
-}
-
-function noteIsInFolder(file: TFile, folder: string): boolean {
-  return file.path.startsWith(`${folder.replace(/\/$/, "")}/`);
 }
 
 export default class ObsidianEvePlugin extends Plugin {
@@ -170,6 +169,15 @@ export default class ObsidianEvePlugin extends Plugin {
       }
     });
     this.progressTracker.register(this);
+    const gameLibrarySync = new GameLibrarySync(this.app, () => this.settings);
+    gameLibrarySync.register(this);
+    registerGameLibraryView(this, {
+      getFolder: () => this.settings.psnGameFolder,
+      getCoverField: () => this.settings.coverField,
+      openProgress: (file) => this.progressTracker.openGameNote(file),
+      canSync: () => gameLibrarySync.canSync(),
+      sync: () => { void gameLibrarySync.sync(); }
+    });
     this.registerMarkdownCodeBlockProcessor("activity-tracker", (_source, element, context) => {
       const file = this.app.vault.getAbstractFileByPath(context.sourcePath);
       if (!(file instanceof TFile)) {
@@ -238,7 +246,8 @@ export default class ObsidianEvePlugin extends Plugin {
         ? organizerDefaults.questionNoteTargetFolder
         : configuredQuestionTarget,
       ...activity,
-      ...metadata
+      ...metadata,
+      ...normalizeGameLibrarySettings(source)
     };
     const needsActivityMigration = !Array.isArray(saved?.activities) && activityLegacy !== null;
     const needsActivityRemoval = Array.isArray(source.activities)
@@ -574,7 +583,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private async organizeEmbeddedImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
     for (const mapping of EMBEDDED_IMAGE_FOLDER_MAPPINGS) {
       const images = new Set<TFile>();
-      for (const note of files.filter((file) => noteIsInFolder(file, mapping.noteFolder))) {
+      for (const note of files.filter((file) => isVaultPathInFolder(file.path, mapping.noteFolder))) {
         for (const embed of this.app.metadataCache.getFileCache(note)?.embeds ?? []) {
           const image = this.app.metadataCache.getFirstLinkpathDest(embed.link, note.path);
           if (isImageFile(image) && isRootLevelVaultPath(image.path)) images.add(image);
@@ -660,6 +669,9 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       "Configure catalog access and how Manager chooses results for game, anime, book, and movie notes."
     );
     this.renderMetadataSettings(metadata);
+
+    const gameLibrary = this.renderSection(containerEl, "Game Library Sync", "Synchronize PlayStation gameplay data with existing Markdown game notes.");
+    renderGameLibrarySettings(gameLibrary, this.app, this.plugin.settings, () => this.plugin.saveSettings());
   }
 
   private renderSection(containerEl: HTMLElement, title: string, description: string): HTMLDivElement {

@@ -263,6 +263,12 @@ export class ProgressTracker {
     return true;
   }
 
+  openGameNote(file: TFile): void {
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    if (!isGameNote(frontmatter)) { new Notice("This note is no longer a game note."); return; }
+    void this.open(file, frontmatter);
+  }
+
   private async fetchAnimeEpisodes(title: string): Promise<Episode[]> {
     try {
       const search = await requestWithRetry({ url: `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(title)}&limit=10`, method: "GET" });
