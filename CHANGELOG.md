@@ -2,14 +2,24 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+
 ## 0.1.18
+
+- Added a Markdown-backed daily timeline with timestamped Jotting entries, task checkbox activity, and live updates when monthly notes are edited.
+- Added one-time migration of legacy JSONL activity logs, with monthly Markdown as the authoritative source.
+- Restricted automatic logging to existing task checkbox transitions under `## 📋 Tasks`; unchecking removes the latest matching check entry.
+- Deferred note-editor activity logging until editing is finished and recorded dashboard checkbox changes on save.
+- Redesigned the Today dashboard with compact monochrome headings, a weekly calendar strip, a smaller Jotting composer, a live clock, a send icon, and wikilink autocomplete.
+- Added side-by-side open and checked task columns with subtle dividers, strikethrough styling, live counts, and in-place checkbox updates that preserve scroll position.
+- Restored the framed Trackers section and added clickable Tasks and Trackers headings that open their source Markdown sections.
+- Added a native macOS Apple Calendar helper for reading schedule events into the timeline, with connection controls and Markdown persistence.
+- Updated the production build and deployment script to include the Calendar helper on macOS.
+
+## 0.1.17
 
 - Moved media progress and movie completion actions into card context menus, with click-to-open behavior and mobile long-press support.
 - Added status-specific sorting and monthly completion groups in the Media Library, newest finish dates first.
 - Sorted the All media view by media type by default and moved origin flags beside the media type on cards.
-
-## 0.1.17
-
 - Added a scrolling Journals view and a Today dashboard with quick capture, date navigation, and editable daily note sections.
 - Added Stream, Review, Clips, and Overview tabs for browsing journal history and activity summaries.
 

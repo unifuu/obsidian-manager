@@ -1,139 +1,262 @@
 # Obsidian Manager
 
-Obsidian Manager is a personal vault manager for Obsidian. It helps organize notes and cover images, maintain daily logs, enrich game, anime, book, and movie notes, and track progress without replacing the Markdown notes that remain your source of truth.
+Obsidian Manager is a personal vault manager for Obsidian.
 
-## At a glance
+Markdown remains the source of truth. The plugin adds previews and interfaces around existing notes and frontmatter; it does not replace them with a separate database.
 
-- Preview a note's cover image when hovering an internal link.
-- Organize local cover images and related root-level notes with configurable rules.
-- Fill missing metadata for games, anime, books, and movies from public services.
-- Track game and book progress from checklists or totals.
-- Automatically strike through completed tasks in daily notes.
+## Modules
 
-## Features
+### Organizer
 
-### Cover previews
+Move and clean up vault content without editing note bodies.
 
-Hover an internal link in Reading view or Live Preview to see the linked note's cover without opening it. Set the cover in the configured frontmatter property (by default, `cover`). Obsidian Manager accepts:
+- **Image Organizer** - Moves root-level cover and embedded images into configured folders based on note-folder rules.
+- **Note Organizer** - Moves root-level notes by frontmatter property, question filename, or noun category.
+- **Property History Cleaner** - Removes unused historical property values from the configured property vocabulary.
+- **Text Normalization** - Converts full-width characters in the selected text or active Markdown note.
 
-- A vault-relative image path, such as `assets/arknights-cover.jpg`.
-- A wikilink, such as `[[assets/arknights-cover.jpg]]`.
-- A remote `http` or `https` image URL.
+Run **Organize vault files** from the Command Palette or use the folder ribbon icon.
+
+#### Organizer rules
+
+- Cover property: `cover` by default.
+- Image formats: PNG, JPG, JPEG, GIF, WebP, BMP, and SVG.
+- Remote and `data:` cover URLs are not moved.
+- Existing files in folders are left untouched.
+- Duplicate filenames receive a numeric suffix.
+
+Root-level Markdown notes are processed in this order:
+
+1. **Properties** - The first matching configured frontmatter reference determines the destination.
+2. **Questions** - Unmatched filenames ending in `?` or `？` move to the configured Question folder.
+3. **Nouns** - Remaining notes move to the configured Noun folder.
+
+
+### Cover Preview
+
+Hover an internal link in Reading view or Live Preview to preview the linked note's cover.
+
+Supported cover values are:
+
+- A vault-relative image path.
+- A wikilink such as `[[assets/cover.jpg]]`.
+- A remote `http` or `https` URL.
 - A `data:` image URL.
 
 ```yaml
 ---
-cover: https://images.igdb.com/igdb/image/upload/t_cover_big_2x/cocv1v.webp
+cover: https://example.com/cover.jpg
 ---
 ```
 
-The preview does not intercept pointer input and closes when you click or navigate.
+The preview opens after a short delay, does not intercept pointer input, and closes when the link or preview is clicked or navigation occurs.
 
-### Vault organization
+### Metadata Filler
 
-Run **Organize vault files** from the Command Palette or use the folder ribbon icon.
+Fill missing metadata for media notes while preserving existing frontmatter values.
 
-**Cover-image rules** map a note folder to a target image folder. Local cover and embedded images are moved only when the image file is stored directly in the vault root; images already inside folders are skipped. Supported formats are PNG, JPG, JPEG, GIF, WebP, BMP, and SVG. Remote and `data:` covers are never moved. Target folders are created as needed, and duplicate filenames receive a numeric suffix rather than overwriting a file.
+Run **Fill metadata based on note type** from the Command Palette while a Markdown note is active.
 
-**Organizer note rules** process root-level Markdown notes in three categories: Properties (first matching configured frontmatter reference wins), Questions (unmatched filenames ending in `?` or `？`), and Nouns (remaining notes). All destination folders are editable. Questions default to `🍵 Mindset/Questions` and use the Question template, with the existing Topic template as a fallback. Nouns default to `🍵 Mindset/Nouns`. Empty Question or Noun destinations skip that category. Existing notes inside folders are not moved.
-
-### Daily notes
-
-The dashboard has five tabs: Today, Stream, Review, Clips, and Overview. Stream groups entries beginning with a 24-hour timestamp by date, newest first. Review displays previous note bodies without YAML properties. Clips collects HTTP(S) links, #clip-tagged lines, and content under Clips, Links, or Interesting Information headings. Overview shows per-day task and tracker completion, timestamped entry and clip counts, and logged activity time for configured activity properties. Historical tabs are read-only and load in batches of ten notes, with clickable dates to open the source.
-
-Use the calendar-check ribbon icon or **Open Today dashboard** to open a focused view of today’s daily note (named `YYYY-MM-DD` and marked with `type: [[🗓️]]`). Use the week strip to browse dates, with a Today button to return to the current day. The summary shows task counts. Quick capture on the current day adds tasks to Tasks and timestamped thoughts to Confessions. Tasks, Trackers, and Confessions display their existing Markdown sections, including nested headings. Use Edit section to update the original Markdown or Open note to edit in Obsidian. Properties and unrelated sections are preserved.
-
-Use the calendar ribbon icon or the **Open journals** command to browse daily notes in a continuous, newest-first feed. Notes marked with `type: [[🗓️]]` show only their rendered Markdown body, without properties. Older notes load as you scroll; click a date to open its source note or use the refresh button to reload the feed.
-
-On a note with `type: [[🗓️]]`, run **Open manager panel** or use the pie-chart ribbon icon. The window lets you select:
-
-- A plain Markdown task for the next chapter or episode of any in-progress game, book, or anime note, or a Watch task for an in-progress movie note. Movies appear after anime entries, and tasks are appended at the end of `## 📋 Tasks`.
-
-Obsidian Manager also automatically wraps completed daily-note checklist items in `~~strikethrough~~`, and removes that formatting when an item is unchecked.
-
-### Metadata filling
-
-Run **Fill metadata based on note type** with an active note that has a `title` frontmatter value. Only empty fields are filled; existing values are preserved.
-
-| Note type | Sources | Fields that may be filled |
+| Note type | Catalog source | Fields |
 | --- | --- | --- |
 | `type: [[🎮]]` | IGDB | `studio`, `origin`, `platform`, `series`, `released`, `cover`, `aliases` |
-| `type: [[📺]]` | AniList, with Bangumi cover and Traditional Chinese title support | `studio`, `origin`, `episodes`, `released`, `cover`, `aliases` |
-| `type: [[📚]]` | Google Books, with Open Library fallback; Wikidata for origin and Traditional Chinese aliases | `author`, `origin`, `released`, `isbn` (ISBN-13), `cover`, `aliases` |
+| `type: [[📺]]` | AniList | `studio`, `origin`, `episodes`, `released`, `cover`, `aliases` |
+| `type: [[📚]]` | Google Books, Open Library, Wikidata | `author`, `origin`, `released`, `isbn`, `cover`, `aliases` |
 | `type: [[🎬]]` | TMDB | `origin`, `director`, `series`, `released`, `cover`, `aliases` |
 
-Game lookups require an IGDB Client ID and Client Secret. Movie lookups require a TMDB v3 API key. AniList and book lookups need no credentials. Movie aliases prefer TMDB's Hong Kong, Taiwan, or Singapore Traditional Chinese translation, falling back to a Traditional-Chinese conversion of the mainland China translation. Book lookup supports fiction, literature, nonfiction, and technical books. Use a title in the form `Title - Author` to make any book search more specific. You can choose whether to confirm among multiple matches and whether aliases should use Traditional Chinese.
+- Existing fields are preserved.
+- Book searches support `Title - Author` for more specific results.
+- Anime aliases can use Traditional Chinese; Bangumi supplies an additional cover fallback.
+- Movie aliases prefer Hong Kong, Taiwan, or Singapore Traditional Chinese translations.
+- Series names are linked only when a matching series note exists in `☁️ Infras/Options/Series`.
+- A match-selection mode can be enabled for ambiguous results.
 
-When a game or movie belongs to a series, Manager fills `series` only if its name matches an existing note in `☁️ Infras/Options/Series`. It writes a wikilink to that note, preserving its name and emoji prefix; unmatched series are left blank.
+IGDB requires a Client ID and Client Secret. TMDB requires a v3 API key. AniList and the book lookup services do not require credentials.
 
-### Progress tracking
+### Progress Tracker
 
-Run **Update progress for active game, anime, or book note** or use the **Open manager panel** ribbon icon. The progress window shows the title and cover, a percentage bar, direct numeric input, and quick increment/decrement controls.
+Update reading and viewing progress for games, anime, books, and movies.
 
-- **Games** use numbered checkboxes under `## Chapters`.
-- **Books** use `chapters` and `progress`, with either a numbered `## Chapters` checklist or a manual chapter total. Use the refresh button in the progress window to fetch numbered chapters from Open Library using the note's ISBN, with an exact-title fallback.
-- **Anime** uses `episodes` and `progress`, with either a numbered `## Episodes` checklist or a manual episode total. Refresh episode titles from the tracker when needed.
+- Run **Update progress for active game, anime, or book note**.
+- Or use the pie-chart ribbon icon or **Open manager panel**.
 
-Finishing every chapter or episode sets `status` to a checked checkbox and sets `finished` to the current date.
+The progress panel shows the title and cover, a percentage bar, a numeric input, and increment/decrement controls.
 
-### Media Library panel
-
-Click the library ribbon icon or run **Media Library: Open panel** to open a dedicated workspace tab. The existing **Game Library: Open panel** command opens the Games category. Switch between All, Game, Books, Anime, and Movies without leaving the panel. All opens by default and shows combined totals, completion statistics, category breakdowns, and searchable media cards. Each category initially filters to in-progress items. In-progress items in the All tab default to media type order (Games, Books, Anime, Movies), then alphabetically within each type. Completed items are grouped by finish month, newest first, with missing finish months shown last. Cards show origin flags alongside the media type.
-
-In the Game category, switch between **Grid** and **Showcase**. Showcase opens with completed games ordered by finish date, newest first, and displays covers in a centered, perspective-style carousel. Browse by swiping, dragging, horizontal scrolling, arrow keys, navigation buttons, or the position slider. Showcase advances every five seconds and loops after the last cover. Use Pause or Play to control it. Reduced-motion preferences start playback paused. Click a cover to open its note or right-click (long-press on mobile) to update progress.
-
-Each category reads its configured vault-relative notes folder (including subfolders) and recognizes its existing note type. The default movie, anime, and book folders also support conventional emoji-prefixed folder names. Set these paths in **Media Library** settings if needed. No additional database or migration is required, and existing Obsidian Bases continue to work.
-
-| Category | Note type | Card details and actions |
+| Media type | Progress source | Completion behavior |
 | --- | --- | --- |
-| Games | `[[🎮]]` | Platforms, playtime, last played, chapter progress, PSN sync |
-| Movies | `[[🎬]]` | Directors, origin, rating, watched status |
-| Anime | `[[📺]]` | Studios, origin, episode progress |
-| Books | `[[📚]]` | Authors, origin, chapter progress |
+| Games | Numbered `## Chapters` checklist or manual chapter count | Sets `status` to completed and `finished` to today |
+| Books | Numbered `## Chapters` checklist or manual chapter count | Sets `status` to completed and `finished` to today |
+| Anime | Numbered `## Episodes` checklist or manual episode count | Sets `status` to completed and `finished` to today |
+| Movies | Daily plan entry: `Watch [[Note]]` | Available in Daily Notes planning |
 
-- Browse cover cards, search titles and aliases as well as creators, filter by status and platform or origin, and sort by category-specific fields.
-- View completion rates and category-specific statistics: game playtime, platform/origin breakdowns, and ratings.
-- Click a card to open the original note in a separate tab. Right-click (or long-press on mobile) for **Update progress** for games, anime, and books, or **Mark watched** for movies. Keyboard users can open the context menu with Shift+F10.
-- Use **Sync PSN** in Games on supported desktop versions. The panel refreshes after note changes.
+Books can refresh chapter titles from Open Library by ISBN or exact title. Anime episode titles can be refreshed from the configured tracker.
 
-The panel follows the existing checkbox convention: `status: false` means Playing, Watching, or Reading, and `status: true` means Completed. Unset status is displayed as On hold if there is evidence of progress, or Not started otherwise. Clicking **Mark watched** updates only a movie's status and fills a missing finished date. The library is available on desktop and mobile; PSN synchronization remains desktop-only.
+### Daily Notes
 
-### Game Library Sync (PlayStation)
+Daily Note features are centered around notes marked with `type: [[🗓️]]`.
 
-Synchronize played titles from your own PSN account with existing Markdown game notes. The MVP does not import new notes, synchronize unplayed purchases, retrieve trophies, or create a separate library dashboard.
+#### Today Dashboard
 
-**Setup (Obsidian desktop 1.11.4 or later):**
+Use **Open Today dashboard** or the calendar-check ribbon icon to open the focused daily view.
 
-1. Open Obsidian Manager settings and find **Media Library**. Specify the vault-relative game notes folder (default: `Games`). Only notes in this folder and its subfolders are eligible.
-2. Sign in to [PlayStation](https://www.playstation.com/) using your browser. In that same browser, open [Sony's NPSSO endpoint](https://ca.account.sony.com/api/v1/ssocookie) and copy only the 64-character `npsso` value. Treat this token like a password.
-3. Create or select a local Obsidian secret for **NPSSO token**. Do not put the token in notes, plugin `data.json`, or Git.
-4. Create or select a second local secret for **PSN OAuth client authorization**. Use the community-documented mobile OAuth client's complete `Basic` authorization header value or its client secret (see the [PSN PHP client reference](https://github.com/Tustin/psn-php/blob/master/src/Client.php), in the OAuth token exchange). The shared client credential is not bundled in this repository. This is not your PlayStation password.
-5. Run **Game Library: Sync PlayStation games** from the Command Palette. Review the proposed field changes, deselect any unwanted rows, then apply the selected updates.
+- Browse dates with a compact weekly calendar strip and return to today.
+- **Jotting** captures a quick note directly in today's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
+- Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. The input has a live minutes-and-seconds clock.
+- **Tasks** displays open tasks on the left and checked tasks on the right, with a subtle center divider, compact rows, and completion counts. Check or uncheck tasks directly; the dashboard saves the checkbox to the daily note, updates the timeline, and moves the task between columns without reloading the view.
+- **Trackers** renders the selected note's tracker section in a matching frame. Its checkboxes are read-only.
+- Click the Tasks or Trackers heading to open the corresponding Markdown section in the selected daily note. Add or edit tasks in the source note or use the Daily Note Planner.
 
-The command retrieves paginated played-game history and matches `type: [[🎮]]` or `type: game` notes first by `psn_id`, then by exact normalized title or alias. Notes explicitly associated only with non-PlayStation platforms are excluded from title matching. Ambiguous matches and conflicting edition IDs are skipped. To link an unmatched title manually, set the correct note's `psn_id` to the identifier shown in the preview and run the command again.
+The dashboard also provides five tabs:
+
+- **Today** - Jotting, interactive tasks, trackers, and timeline.
+- **Stream** - Timestamped entries from daily note bodies, grouped by date, newest dates first.
+- **Review** - Historical note bodies without frontmatter.
+- **Clips** - HTTP(S) links, `#clip` lines, and content under Clips, Links, or Interesting Information headings.
+- **Overview** - Daily task, tracker, timestamped-entry, clip, and configured activity totals.
+
+Historical tabs load ten notes at a time and remain read-only.
+
+#### Task Planner
+
+Use **Open manager panel** on a daily note to plan the next item for in-progress media.
+
+The planner:
+
+- Finds in-progress games, books, and anime.
+- Adds the next chapter or episode to the daily Tasks section.
+- Finds in-progress movies and adds `Watch [[Movie]]`.
+- Sorts planned items by media type: games, books, anime, movies.
+- Appends tasks to `## 📋 Tasks`.
+
+The Overview tab can summarize configured activity properties already recorded in daily notes.
+
+#### Timeline
+
+The monthly Markdown notes in `🍵 Mindset/Timelines/YYYYMM.md` are the timeline source. Each day's entries are stored under its `## YYYY-MM-DD` heading.
+
+- Jotting saves a timestamped entry in the monthly note. The text and wikilinks are retained.
+- Automatic logging records only checkbox transitions within the `## 📋 Tasks` section. Checking an existing task creates a `Checked` entry; unchecking removes its latest matching entry. Adding or deleting tasks, editing trackers, and other note operations do not generate activity logs.
+- Changes made in the note editor are recorded when leaving the note, switching to Reading view, or invoking **Finish editing and update timeline**. Dashboard checkbox changes are recorded when saved.
+- Manual additions, edits, or deletions of timestamped Markdown entries refresh the dashboard automatically.
+- Legacy JSONL data is imported for dates missing from Markdown and retired with a `.migrated` suffix. Existing Markdown dates take precedence. New JSONL files are not created.
+- Timeline entries remain available as ordinary Markdown after plugin removal.
+
+Example monthly note:
+
+```markdown
+## 2025-01-01
+
+- 09:15 · Checked · Review [[Example Note]]
+- 10:20 · Prepare meeting agenda.
+```
+
+Apple Calendar is available on macOS with the optional helper app:
+
+1. Build with Xcode Command Line Tools.
+2. Deploy with `./deploy.sh`, or copy `build/Manager Calendar.app` alongside `main.js`.
+3. Select **Connect Apple Calendar** in the Today dashboard.
+4. Grant Calendar access to **Manager Calendar**.
+
+The helper reads all-day, overlapping, and recurring events for the selected date, and saves the schedule snapshot to the monthly timeline. Use **Refresh schedule** to refresh it or **Disconnect** to stop fetching events. The saved schedule can still be read from Markdown.
+
+#### Journals Feed
+
+Use **Open journals** or the calendar-days ribbon icon to browse all daily notes in a continuous, newest-first feed.
+
+- Daily notes are identified by `type: [[🗓️]]`.
+- Frontmatter properties are omitted from the feed.
+- Older notes load as the feed is scrolled.
+- Clicking a date opens the source note.
+
+#### Daily Task Formatting
+
+Completed checklist items in daily notes are automatically wrapped in `~~strikethrough~~`. Unchecking a task removes the formatting.
+
+### Media Library
+
+Open the dedicated workspace panel with **Media Library: Open panel** or the library ribbon icon.
+
+The library supports:
+
+- All media
+- Games
+- Books
+- Anime
+- Movies
+
+The All view combines totals, completion statistics, category counts, and searchable media cards. The category views provide status, origin, platform, creator, title, alias, and category-specific sorting and filters.
+
+| Category | Note type | Card details |
+| --- | --- | --- |
+| Games | `[[🎮]]` or `type: game` | Platforms, playtime, last played, chapter progress, PSN state |
+| Movies | `[[🎬]]` or `type: movie` | Director, origin, rating, watched status |
+| Anime | `[[📺]]` or `type: anime` | Studio, origin, episode progress |
+| Books | `[[📚]]` or `type: book` | Author, origin, chapter progress |
+
+- Click a card to open its note.
+- Right-click or long-press a card for progress or watched actions.
+- Shift+F10 opens the same context menu from the keyboard.
+- The default status filter is In progress. The All view groups in-progress items by media type: Games, Books, Anime, and Movies.
+- Completed items are sorted by finished date, newest first, and grouped by month in the grid.
+- Games provide Grid and Showcase views. Showcase displays completed games ordered by finished date, newest first.
+- Showcase uses covers in a carousel, with swipe, drag, keyboard, button, and slider controls. It automatically advances every five seconds, loops, and respects reduced-motion preferences.
+- PSN synchronization is available on supported desktop versions.
+
+Status conventions:
+
+- `status: false` means Playing, Watching, or Reading.
+- `status: true` means Completed.
+- An unset status becomes On hold when progress exists, otherwise Not started.
+
+### PlayStation Sync
+
+Synchronize played-game history with existing Markdown game notes.
+
+This feature requires Obsidian desktop 1.11.4 or later.
+
+1. Set the game note folder under **Settings → Obsidian Manager → Media Library**.
+2. Sign in to PlayStation in your browser.
+3. Copy the `npsso` value from Sony's NPSSO endpoint.
+4. Add the NPSSO value and a community-documented PSN OAuth authorization header or client secret to Obsidian's local SecretStorage.
+5. Run **Game Library: Sync PlayStation games**.
+6. Review and select the proposed field changes before applying them.
 
 | Property | Type | Meaning |
 | --- | --- | --- |
-| `psn_id` | Text | PSN title/edition identifier |
-| `playtime` | Number | Cumulative hours, rounded to two decimal places |
-| `last_played` | Date | Local calendar date of the most recent play session |
-| `synced` | Date | Date the selected note's synchronization was applied |
+| `psn_id` | Text | PSN title or edition identifier |
+| `playtime` | Number | Cumulative hours, rounded to two decimals |
+| `last_played` | Date | Local date of the latest play session |
+| `synced` | Date | Date synchronization was applied |
 
-Missing remote values never clear existing fields. Other properties, including chapter progress, status, ratings, and dates, and the note body remain unchanged. Repeated synchronization updates the existing notes rather than creating duplicates. The synchronized properties can be used in Bases and on mobile without connecting PSN there.
+Notes are matched in this order:
 
-**Privacy and compatibility:** The integration uses unofficial, community-documented PlayStation endpoints, which may change at any time. Tokens are sent only to Sony/PlayStation HTTPS endpoints; redirects are not followed. The plugin stores secret references only, using Obsidian's device-local SecretStorage API for credential values (its at-rest encryption depends on Obsidian). Access tokens stay in memory for the current sync. Remove the local secrets from Obsidian's secret settings to disconnect, or renew an expired NPSSO token there. No background synchronization or telemetry is introduced. On older Obsidian versions and mobile, the existing Manager features remain available; the PSN sync command is disabled. The provider implementation follows the [community PSN API documentation](https://psn-api.achievements.app/api-docs/users) and the feature design is inspired by [Gameeer](https://github.com/houjoe0829/obsidian-gameeer).
+1. Existing `psn_id`
+2. Exact normalized title
+3. Exact alias
 
-## Settings
+Ambiguous matches, conflicting edition IDs, and titles associated only with non-PlayStation platforms are excluded. Missing remote values do not clear existing note fields.
 
-Open **Settings → Community plugins → Obsidian Manager** to configure:
+> PlayStation Sync uses unofficial, community-documented endpoints. Tokens are sent only to Sony/PlayStation HTTPS endpoints. Obsidian SecretStorage keeps credential values local, and no background synchronization or telemetry is added.
 
-- The cover frontmatter property; image organization is limited to the vault root.
-- Cover-image mappings, property rules, and Question and Noun destination folders.
-- IGDB and TMDB credentials, match-selection behavior, and Traditional Chinese aliases.
+## Installation
 
-Plugin settings, including IGDB and TMDB credentials and a temporary OAuth token, are stored only in the vault-local `data.json`. Do not commit that file.
+Obsidian Manager supports desktop and mobile. PSN synchronization is desktop-only. Apple Calendar integration is available on macOS with the native helper.
 
-## Install and develop locally
+Download or build the plugin, then place it in:
+
+```text
+.obsidian/plugins/obsidian-manager/
+```
+
+The installed plugin folder requires:
+
+- `manifest.json`
+- `main.js`
+- `styles.css`
+- `config/` when included
+- `Manager Calendar.app` for Apple Calendar integration on macOS
+
+## Development
 
 Install dependencies:
 
@@ -141,23 +264,46 @@ Install dependencies:
 npm install
 ```
 
-Build the production bundle:
+Run the production build:
 
 ```bash
 npm run build
 ```
 
-For local deployment, place the vault's absolute path in the Git-ignored `.vault-path` file, then run the deployment script:
+Start the development bundle:
+
+```bash
+npm run dev
+```
+
+For local deployment, create a Git-ignored `.vault-path` file:
 
 ```bash
 printf '%s\n' '/path/to/My Vault' > .vault-path
 ./deploy.sh
 ```
 
-Or deploy to a vault for one command only:
+Or provide a vault for one command:
 
 ```bash
 OBSIDIAN_VAULT="/path/to/My Vault" ./deploy.sh
 ```
 
-The script builds the plugin and copies `manifest.json`, `main.js`, `config/`, and `styles.css` into the vault's plugin folder. Reload Obsidian or toggle Obsidian Manager off and on after deployment. It does not copy `data.json`, so vault-specific settings are retained.
+The deployment script builds the plugin and copies `manifest.json`, `main.js`, `config/`, and `styles.css` into the vault plugin folder. On macOS, the production build also compiles the Calendar helper with Xcode Command Line Tools, and deployment copies `Manager Calendar.app` alongside the plugin. The script preserves vault-specific `data.json` settings.
+
+Reload Obsidian or toggle Obsidian Manager off and on after deployment.
+
+## Settings
+
+Open **Settings → Community plugins → Obsidian Manager** to configure:
+
+- Cover property and cover-image folder mappings
+- Property, Question, and Noun organization rules
+- Text-normalization conversion rules
+- IGDB and TMDB credentials
+- Metadata match selection and Traditional Chinese alias behavior
+- Media Library folders
+- PSN SecretStorage references
+- Daily activity properties and step size
+
+Plugin credentials and settings are stored in the vault-local `data.json` except for PSN secrets, which remain in Obsidian SecretStorage. Do not commit real vault paths, note content, credentials, API keys, or personal data.

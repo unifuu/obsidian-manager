@@ -354,3 +354,128 @@
 .manager-showcase-title { font-size: var(--font-ui-large); font-weight: 650; color: var(--text-accent); }
 .manager-showcase-slider { display: block; width: min(75%, 320px); margin: 12px auto 16px; }
 @media (prefers-reduced-motion: reduce) { .manager-showcase-cover { transition: none; } }
+
+.manager-daily-timeline .manager-history-stream-row { grid-template-columns: minmax(64px, max-content) minmax(0, 1fr); }
+.manager-daily-timeline .manager-history-time { white-space: nowrap; }
+.manager-daily-timeline .manager-timeline-link { display: inline; height: auto; white-space: normal; padding: 0; box-shadow: none; background: transparent; color: var(--text-accent); }
+
+/* Compact daily dashboard */
+.manager-today-page {
+  max-width: 780px;
+  padding: clamp(16px, 3vw, 32px) clamp(14px, 4vw, 36px) 48px;
+  font-size: var(--font-ui-medium);
+}
+.manager-today-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.manager-today-header h1 { font-size: 24px; letter-spacing: -.025em; margin: 0; font-weight: 650; }
+.manager-today-page h2 { font-size: var(--font-ui-medium); margin: 0; font-weight: 650; }
+.manager-today-page .manager-today-actions button,
+.manager-today-page .manager-today-edit {
+  background: transparent; box-shadow: none; border-radius: 5px; padding: 3px 8px;
+  height: auto; min-height: 26px; color: var(--text-muted); font-size: var(--font-ui-small);
+}
+.manager-today-page .manager-today-actions button:hover,
+.manager-today-page .manager-today-edit:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.manager-today-tabs { width: fit-content; max-width: 100%; margin: 16px 0 8px; padding: 3px; gap: 2px; border-radius: 7px; }
+.manager-today-page .manager-today-tabs button { flex: 0 0 auto; font-size: var(--font-ui-small); padding: 5px 10px; border-radius: 5px; }
+.manager-today-calendar { margin: 12px 0 20px; }
+.manager-today-page button.manager-today-date { min-height: 38px; padding: 4px 0; gap: 1px; border-radius: 7px; }
+.manager-today-date-number { font-size: 1em; font-weight: 600; }
+.manager-today-page button.manager-today-date.is-selected { background: var(--background-modifier-hover); color: var(--text-accent); }
+.manager-today-composer { margin: 0 0 20px; padding: 0; border: 0; border-radius: 0; }
+.manager-today-capture-box { border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: 5px 8px; }
+.manager-today-composer textarea { display: block; min-height: 30px; padding: 4px; background: transparent; box-shadow: none; }
+.manager-today-composer .manager-today-actions { justify-content: flex-end; margin-top: 0; gap: 4px; }
+.manager-today-composer select { font-size: var(--font-ui-small); border-radius: 5px; }
+.manager-today-section { margin: 20px 0; }
+.manager-today-section-header, .manager-daily-timeline .manager-history-day-header { gap: 8px; margin-bottom: 8px; }
+.manager-today-section-header::after, .manager-daily-timeline .manager-history-day-header::after {
+  content: ""; height: 1px; background: var(--background-modifier-border); flex: 1; order: 1;
+}
+.manager-today-section-header > :not(h2), .manager-daily-timeline .manager-history-day-header > :not(h2) { order: 2; }
+.manager-today-panel { background: transparent; border: 0; padding: 4px 0; border-radius: 0; }
+.manager-today-section-tasks .manager-today-panel,
+.manager-today-section-trackers .manager-today-panel { background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 9px; padding: 8px 12px; }
+.manager-today-section-tasks .task-list-item {
+  padding-block: 0;
+  margin-block: 0;
+  line-height: 1.35;
+}
+.manager-today-section-tasks .task-list-item > p { margin-block: 0; }
+.manager-today-section-tasks .manager-today-panel { padding-block: 6px; }
+.manager-today-panel .task-list-item-checkbox { width: 14px; height: 14px; border-radius: 4px; }
+.manager-today-panel .markdown-rendered > :first-child { margin-top: 0; }
+.manager-today-panel .markdown-rendered > :last-child { margin-bottom: 0; }
+.manager-today-page .manager-history-day { padding: 12px 0; }
+.manager-today-page .manager-history-stream-row { gap: 10px; margin: 0; }
+.manager-today-page .manager-history-time { font-size: var(--font-ui-smaller); padding-top: 5px; }
+.manager-today-page .manager-history-stream-content { padding: 4px 0 5px 12px; line-height: 1.55; }
+.manager-today-page .manager-history-stream-content::before { top: 10px; left: -3px; width: 5px; height: 5px; background: var(--text-faint); }
+.manager-daily-timeline .manager-history-stream-row { grid-template-columns: 64px minmax(0, 1fr); }
+.manager-timeline-kind { display: inline-block; margin-inline-end: 7px; font-size: var(--font-ui-smaller); }
+.manager-timeline-list .manager-timeline-link { font-size: inherit; text-align: left; }
+
+.manager-today-section-tasks li.manager-task-completed {
+  text-decoration: line-through !important;
+  color: var(--text-muted);
+}
+.manager-today-section-tasks li.manager-task-completed :is(p, a, span, strong, em, code) {
+  text-decoration: line-through !important;
+}
+
+
+.manager-jotting-clock { color: var(--text-muted); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
+
+.manager-today-section-tasks .task-list-item + .task-list-item {
+  border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 40%, transparent);
+}
+
+.manager-today-page h2.manager-dashboard-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.manager-dashboard-heading-icon { display: inline-flex; color: var(--text-muted); }
+.manager-today-page .manager-dashboard-heading-icon svg { width: 16px; height: 16px; }
+.manager-today-section-tasks .manager-today-panel { container-type: inline-size; }
+.manager-task-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.manager-task-column { min-width: 0; padding-inline: 8px; }
+.manager-task-column:first-child { padding-inline-start: 0; }
+.manager-task-column:last-child {
+  padding-inline-end: 0;
+  border-inline-start: 1px solid var(--background-modifier-border);
+}
+.manager-today-page .markdown-rendered ul.manager-task-column-list { margin: 0; padding-inline-start: 0; list-style: none; }
+.manager-today-page .manager-task-column-list > li { margin-inline-start: 0; padding-inline-start: 0; list-style: none; }
+.manager-today-page .manager-task-column-list > li .task-list-item-checkbox { margin-inline-start: 0; margin-inline-end: 6px; }
+.manager-today-page .manager-task-column-list > li + li { border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 40%, transparent); }
+.manager-task-column-list:empty::after { content: "No tasks"; color: var(--text-faint); font-size: var(--font-ui-smaller); }
+@container (max-width: 350px) {
+  .manager-task-columns { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .manager-task-column { padding-inline: 0; }
+  .manager-task-column:last-child { border-inline-start: 0; border-top: 1px solid var(--background-modifier-border); padding-top: 8px; }
+}
+
+.manager-today-page button.manager-dashboard-section-link {
+  display: inline-flex; align-items: center; gap: 7px; padding: 0; height: auto;
+  background: transparent; box-shadow: none; font: inherit; color: inherit;
+  cursor: pointer;
+}
+.manager-today-page button.manager-dashboard-section-link:hover { color: var(--text-accent); }
+
+.manager-today-capture-box { position: relative; }
+.manager-jotting-suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  z-index: 10;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-s);
+  padding: 4px;
+}
+.manager-jotting-suggestion { padding: 5px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+.manager-jotting-suggestion.is-selected, .manager-jotting-suggestion:hover { background: var(--background-modifier-hover); }
+.manager-jotting-suggestion-path { color: var(--text-muted); font-size: var(--font-ui-smaller); }

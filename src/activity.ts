@@ -154,7 +154,8 @@ export class ActivityModal extends Modal {
   constructor(
     app: App,
     private readonly file: TFile,
-    private readonly coverField: string
+    private readonly coverField: string,
+    private readonly onSaved?: () => void
   ) {
     super(app);
   }
@@ -172,6 +173,7 @@ export class ActivityModal extends Modal {
         const tasksAdded = await this.appendPlannedTasks();
         new Notice(tasksAdded ? `Daily plan saved with ${tasksAdded} task(s).` : "Daily plan saved.");
         this.close();
+        this.onSaved?.();
       } catch (error) {
         console.error(error);
         new Notice("Could not save the daily plan.");

@@ -7,7 +7,16 @@
 - Treat `type: [[📚]]` as a general book note type, including literature, novels, nonfiction, and technical books.
 - Keep features modular. `src/main.ts` coordinates lifecycle registration; feature behavior belongs in focused modules.
 - Run `npm run build` after code, dependency, or build-configuration changes. Report any check that cannot run.
-- For each commit containing one or more plugin fixes or feature changes, increment the patch version by `0.0.1` in `manifest.json`, `package.json`, and `package-lock.json`, and add an English entry to `CHANGELOG.md`.
+
+## Documentation and versioning
+
+- For every meaningful fix, substantial behavior change, or new feature, update both `README.md` and `CHANGELOG.md` in the same task. Document the actual user-facing behavior in the README and add an English entry under the current version in the changelog.
+- Minor renames, cosmetic tweaks, and trivial logic changes do not require standalone documentation entries or version bumps unless they materially affect usage.
+- For the first meaningful implementation task after the previous changes have been committed and pushed, increment the patch version by `0.0.1` in `manifest.json`, `package.json`, and `package-lock.json`, and create a matching section in `CHANGELOG.md`.
+- For subsequent meaningful fixes or features before the next commit and push, keep the same pending version and append changelog entries to that version. Do not bump the version separately for each task.
+- Check the working tree, committed version, and upstream status before deciding whether a new version is needed. Keep all three version files consistent and avoid bumping an already pending version.
+- Update `AGENTS.md` when project-wide architecture or development rules change. When using a repository skill, update its `SKILL.md` only if the task reveals a necessary improvement to that skill's instructions or workflow.
+- Documentation-only and instruction-only changes do not independently require a plugin version bump.
 
 ## Repository skills
 
