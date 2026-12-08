@@ -2,6 +2,12 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.18
+
+- Moved media progress and movie completion actions into card context menus, with click-to-open behavior and mobile long-press support.
+- Added status-specific sorting and monthly completion groups in the Media Library, newest finish dates first.
+- Sorted the All media view by media type by default and moved origin flags beside the media type on cards.
+
 ## 0.1.17
 
 - Added a scrolling Journals view and a Today dashboard with quick capture, date navigation, and editable daily note sections.
@@ -10,11 +16,8 @@ All notable changes to Obsidian Manager are documented in this file.
 ## 0.1.16
 
 - Styled Media Library card titles as accent-colored text without a button background.
-
 - Refined the Media Library with a library icon, an in-progress default filter, and hidden empty playtime labels.
-
 - Added an All media overview with combined statistics and cards, and ordered tabs as All, Game, Books, Anime, and Movies.
-
 - Expanded the Game Library into a unified Media Library with Movies, Anime, and Books, category-specific filters and statistics, and note-backed movie completion and episode or chapter progress.
 
 ## 0.1.15

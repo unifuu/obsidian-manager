@@ -1,4 +1,6 @@
-import { App, Modal, Notice, TFile } from "obsidian";
+import { App, getFrontMatterInfo, Modal, Notice, TFile } from "obsidian";
+
+import { appendPlannerTasks } from "./today-model";
 
 export interface Activity {
   property: string;
@@ -221,19 +223,7 @@ export class ActivityModal extends Modal {
       const missing = tasks.filter((task) => !content.includes(task));
       added = missing.length;
       if (!missing.length) return content;
-      const taskHeading = /^##\s+📋\s+Tasks\s*$(?:\r?\n)?/im.exec(content);
-      if (!taskHeading || taskHeading.index === undefined) {
-        return content.replace(/\s*$/, "") + (content.trim() ? "\n\n" : "") + "## 📋 Tasks\n\n" + missing.join("\n") + "\n";
-      }
-      const sectionStart = taskHeading.index + taskHeading[0].length;
-      const nextHeading = /^##\s+/m.exec(content.slice(sectionStart));
-      if (!nextHeading || nextHeading.index === undefined) {
-        return content.replace(/\s*$/, "") + "\n\n" + missing.join("\n") + "\n";
-      }
-      const insertionPoint = sectionStart + nextHeading.index;
-      const before = content.slice(0, insertionPoint).replace(/\s*$/, "");
-      const after = content.slice(insertionPoint).replace(/^\s*/, "");
-      return before + "\n\n" + missing.join("\n") + "\n\n" + after;
+      return appendPlannerTasks(content, getFrontMatterInfo(content).contentStart, missing);
     });
     return added;
   }

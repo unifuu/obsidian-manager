@@ -58,3 +58,18 @@ export function appendEntry(source: string, bodyStart: number, kind: TodaySectio
   const heading = section ? "" : "## " + SECTION_TITLES[kind] + newline + newline;
   return before + gap + heading + entry + newline + (after ? newline : "") + after;
 }
+
+export function appendPlannerTasks(source: string, bodyStart: number, tasks: string[]): string {
+  if (!tasks.length) return source;
+  const newline = source.includes("\r\n") ? "\r\n" : "\n";
+  const section = findSections(source, bodyStart).find(item => item.kind === "tasks");
+  const rows = tasks.join(newline) + newline;
+  if (!section) {
+    const separator = source && !source.endsWith("\n") ? newline : "";
+    return source + separator + "## " + SECTION_TITLES.tasks + newline + rows;
+  }
+  // Insert before existing blank separator lines, keeping the checklist contiguous.
+  const insertion = section.start + (section.body.match(/[\s\S]*[^\s][ \t]*(?:\r?\n)?/)?.[0].length ?? 0);
+  const before = source.slice(0, insertion);
+  return before + (before.endsWith("\n") ? "" : newline) + rows + source.slice(insertion);
+}

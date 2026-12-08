@@ -35,7 +35,7 @@ Run **Organize vault files** from the Command Palette or use the folder ribbon i
 
 **Cover-image rules** map a note folder to a target image folder. Local cover and embedded images are moved only when the image file is stored directly in the vault root; images already inside folders are skipped. Supported formats are PNG, JPG, JPEG, GIF, WebP, BMP, and SVG. Remote and `data:` covers are never moved. Target folders are created as needed, and duplicate filenames receive a numeric suffix rather than overwriting a file.
 
-**Related root-note rules** move root-level Markdown notes when another note references them through a selected frontmatter property. New installations load editable defaults from [`config/organizer-rules.json`](config/organizer-rules.json) for `studio`, `series`, `origin`, and `author`. Root-level Markdown notes whose filenames end in `?` are moved to `🍵 Mindset/Topics` and seeded from `☁️ Infras/Templates/💬 Topic`; other remaining root notes are moved to `🍵 Mindset/Nouns`.
+**Organizer note rules** process root-level Markdown notes in three categories: Properties (first matching configured frontmatter reference wins), Questions (unmatched filenames ending in `?` or `？`), and Nouns (remaining notes). All destination folders are editable. Questions default to `🍵 Mindset/Questions` and use the Question template, with the existing Topic template as a fallback. Nouns default to `🍵 Mindset/Nouns`. Empty Question or Noun destinations skip that category. Existing notes inside folders are not moved.
 
 ### Daily notes
 
@@ -78,7 +78,9 @@ Finishing every chapter or episode sets `status` to a checked checkbox and sets 
 
 ### Media Library panel
 
-Click the library ribbon icon or run **Media Library: Open panel** to open a dedicated workspace tab. The existing **Game Library: Open panel** command opens the Games category. Switch between All, Game, Books, Anime, and Movies without leaving the panel. All opens by default and shows combined totals, completion statistics, category breakdowns, and searchable media cards. Each category initially filters to in-progress items.
+Click the library ribbon icon or run **Media Library: Open panel** to open a dedicated workspace tab. The existing **Game Library: Open panel** command opens the Games category. Switch between All, Game, Books, Anime, and Movies without leaving the panel. All opens by default and shows combined totals, completion statistics, category breakdowns, and searchable media cards. Each category initially filters to in-progress items. In-progress items in the All tab default to media type order (Games, Books, Anime, Movies), then alphabetically within each type. Completed items are grouped by finish month, newest first, with missing finish months shown last. Cards show origin flags alongside the media type.
+
+In the Game category, switch between **Grid** and **Showcase**. Showcase opens with completed games ordered by finish date, newest first, and displays covers in a centered, perspective-style carousel. Browse by swiping, dragging, horizontal scrolling, arrow keys, navigation buttons, or the position slider. Showcase advances every five seconds and loops after the last cover. Use Pause or Play to control it. Reduced-motion preferences start playback paused. Click a cover to open its note or right-click (long-press on mobile) to update progress.
 
 Each category reads its configured vault-relative notes folder (including subfolders) and recognizes its existing note type. The default movie, anime, and book folders also support conventional emoji-prefixed folder names. Set these paths in **Media Library** settings if needed. No additional database or migration is required, and existing Obsidian Bases continue to work.
 
@@ -91,7 +93,7 @@ Each category reads its configured vault-relative notes folder (including subfol
 
 - Browse cover cards, search titles and aliases as well as creators, filter by status and platform or origin, and sort by category-specific fields.
 - View completion rates and category-specific statistics: game playtime, platform/origin breakdowns, and ratings.
-- Click a cover or title to open the original note in a separate tab. Use **Update progress** for games, anime, and books, or **Mark watched** for movies.
+- Click a card to open the original note in a separate tab. Right-click (or long-press on mobile) for **Update progress** for games, anime, and books, or **Mark watched** for movies. Keyboard users can open the context menu with Shift+F10.
 - Use **Sync PSN** in Games on supported desktop versions. The panel refreshes after note changes.
 
 The panel follows the existing checkbox convention: `status: false` means Playing, Watching, or Reading, and `status: true` means Completed. Unset status is displayed as On hold if there is evidence of progress, or Not started otherwise. Clicking **Mark watched** updates only a movie's status and fills a missing finished date. The library is available on desktop and mobile; PSN synchronization remains desktop-only.
@@ -126,7 +128,7 @@ Missing remote values never clear existing fields. Other properties, including c
 Open **Settings → Community plugins → Obsidian Manager** to configure:
 
 - The cover frontmatter property; image organization is limited to the vault root.
-- Cover-image mappings, related root-note rules, and the topic-note target folder.
+- Cover-image mappings, property rules, and Question and Noun destination folders.
 - IGDB and TMDB credentials, match-selection behavior, and Traditional Chinese aliases.
 
 Plugin settings, including IGDB and TMDB credentials and a temporary OAuth token, are stored only in the vault-local `data.json`. Do not commit that file.

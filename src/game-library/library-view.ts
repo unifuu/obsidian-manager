@@ -1,6 +1,8 @@
-import { App, ItemView, normalizePath, Notice, Plugin, setIcon, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { App, ItemView, Menu, normalizePath, Notice, Plugin, setIcon, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { isMediaNote, localDate, MediaKind } from "./matching";
-import { filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
+import { completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
+
+import { renderShowcase } from "./showcase-view";
 
 const VIEW_TYPE = "manager-game-library";
 const GAME_SORT_OPTIONS: [LibrarySort, string][] = [["title", "Title (A–Z)"], ["last-played", "Last played"], ["playtime", "Playtime"], ["released", "Release date"], ["rating", "Rating"], ["progress", "Chapter progress"]];
@@ -17,7 +19,7 @@ const TAB_ORDER: LibraryTab[] = ["all", ...MEDIA_ORDER];
 const ALL_CATEGORY = { label: "All media", singular: "media", icon: "library", active: "In progress" };
 
 type Filters = { query: string; status: LibraryStatus | "all"; platform: string; sort: LibrarySort };
-const newFilters = (): Filters => ({ query: "", status: "playing", platform: "", sort: "title" });
+const newFilters = (tab: LibraryTab): Filters => ({ query: "", status: "playing", platform: "", sort: defaultLibrarySort(tab, "playing") });
 
 interface LibraryActions {
   getFolder: (kind: MediaKind) => string;
@@ -47,11 +49,14 @@ function coverUrl(app: App, file: TFile, value: unknown): string | null {
 }
 
 class GameLibraryView extends ItemView {
+  private showcase = false;
+  private showcasePath?: string;
+  private showcaseFilters: Filters = { ...newFilters("game"), status: "completed", sort: "finished" };
   private entries: LibraryItem[] = [];
   private covers = new Map<string, string>();
   private kind: LibraryTab = "all";
-  private filters: Record<LibraryTab, Filters> = { all: newFilters(), game: newFilters(), movie: newFilters(), anime: newFilters(), book: newFilters() };
-  private get filter(): Filters { return this.filters[this.kind]; }
+  private filters: Record<LibraryTab, Filters> = { all: newFilters("all"), game: newFilters("game"), movie: newFilters("movie"), anime: newFilters("anime"), book: newFilters("book") };
+  private get filter(): Filters { return this.kind === "game" && this.showcase ? this.showcaseFilters : this.filters[this.kind]; }
   private get category() { return this.kind === "all" ? ALL_CATEGORY : CATEGORIES[this.kind]; }
   private get visibleKinds(): readonly MediaKind[] { return this.kind === "all" ? MEDIA_ORDER : [this.kind]; }
   private categoryEl!: HTMLElement;
@@ -256,8 +261,16 @@ class GameLibraryView extends ItemView {
     const counts = librarySummary(this.entries).counts;
     for (const [key, label] of [["all", "All"], ...Object.entries(this.statusLabels)] as [LibraryStatus | "all", string][]) {
       const button = tabs.createEl("button", { text: `${label} ${key === "all" ? this.entries.length : counts[key]}`, attr: { "aria-pressed": String(this.filter.status === key) } });
+      if (this.kind === "game" && this.showcase && key !== "completed") { button.remove(); continue; }
       button.toggleClass("is-active", this.filter.status === key);
-      button.addEventListener("click", () => { this.filter.status = key; for (const child of Array.from(tabs.children)) { child.toggleClass("is-active", child === button); child.setAttribute("aria-pressed", String(child === button)); } this.renderCards(); });
+      button.addEventListener("click", () => {
+        if (this.filter.status === key) return;
+        this.filter.status = key;
+        this.filter.sort = defaultLibrarySort(this.kind, key);
+        this.renderControls();
+        this.controlsEl.querySelector<HTMLButtonElement>(".manager-library-tabs button.is-active")?.focus();
+        this.renderCards();
+      });
     }
     const filters = this.controlsEl.createDiv({ cls: "manager-library-filters" });
     const search = filters.createEl("input", { type: "search", placeholder: `Search ${this.category.label.toLowerCase()}…`, attr: { "aria-label": `Search ${this.category.label.toLowerCase()}` } });
@@ -273,13 +286,31 @@ class GameLibraryView extends ItemView {
       platform.value = this.filter.platform;
       platform.addEventListener("change", () => { this.filter.platform = platform.value; this.renderCards(); });
     }
+    if (this.kind === "game") {
+      const layouts = filters.createDiv({ cls: "manager-library-layouts", attr: { "aria-label": "Library layout" } });
+      for (const [showcase, label, icon] of [[false, "Grid", "layout-grid"], [true, "Showcase", "gallery-horizontal"]] as const) {
+        const button = layouts.createEl("button", { attr: { "aria-pressed": String(this.showcase === showcase), title: label } });
+        setIcon(button.createSpan(), icon);
+        button.createSpan({ text: label });
+        button.toggleClass("is-active", this.showcase === showcase);
+        button.addEventListener("click", () => {
+          if (this.showcase === showcase) return;
+          this.showcase = showcase;
+          this.renderControls();
+          this.renderCards();
+          this.controlsEl.querySelector<HTMLButtonElement>(".manager-library-layouts .is-active")?.focus();
+        });
+      }
+    }
     const sort = filters.createEl("select", { attr: { "aria-label": `Sort ${this.category.label.toLowerCase()}` } });
-    const sorts: [LibrarySort, string][] = this.kind === "game" ? GAME_SORT_OPTIONS : [
+    const sorts: [LibrarySort, string][] = this.filter.status === "completed" ? [["finished", "Date finished (newest first)"]] : this.kind === "game" ? GAME_SORT_OPTIONS : [
+      ...(this.kind === "all" ? [["type", "Media type"]] as [LibrarySort, string][] : []),
       ["title", "Title (A–Z)"], ["released", "Release date"], ["rating", "Rating"], ["finished", "Date finished"],
       ...(this.kind === "movie" ? [] : [["progress", this.kind === "all" ? "Progress" : this.kind === "anime" ? "Episode progress" : "Chapter progress"]] as [LibrarySort, string][])
     ];
     for (const [value, text] of sorts) sort.createEl("option", { text, value });
     sort.value = this.filter.sort;
+    sort.disabled = this.filter.status === "completed";
     sort.addEventListener("change", () => { this.filter.sort = sort.value as LibrarySort; this.renderCards(); });
   }
 
@@ -290,36 +321,58 @@ class GameLibraryView extends ItemView {
     if (!games.length) {
       const empty = this.cardsEl.createDiv({ cls: "manager-library-empty" });
       setIcon(empty.createDiv(), this.category.icon);
-      empty.createEl("p", { text: this.missingFolders.size === this.visibleKinds.length ? "Set valid notes folders in Manager → Media Library, then refresh." : this.entries.length ? "No entries match these filters." : `No ${this.category.singular} notes found in the configured folders.` });
+      empty.createEl("p", { text: this.missingFolders.size === this.visibleKinds.length ? "Set valid notes folders in Manager → Media Library, then refresh." : this.entries.length ? this.kind === "game" && this.showcase ? "No completed games match these filters." : "No entries match these filters." : `No ${this.category.singular} notes found in the configured folders.` });
       return;
     }
-    for (const game of games) this.renderCard(game);
+    if (this.kind === "game" && this.showcase) {
+      renderShowcase(this.cardsEl, {
+        items: games, selectedPath: this.showcasePath,
+        cover: (game) => this.covers.get(game.path),
+        bindActions: (element, game) => this.bindCardActions(element, game),
+        onSelect: (path) => { this.showcasePath = path; }
+      });
+      return;
+    }
+    if (this.filter.status === "completed") {
+      for (const group of completionMonthGroups(games)) {
+        const heading = this.cardsEl.createEl("h3", { cls: "manager-library-month-heading" });
+        heading.createSpan({ text: group.month ?? "Unknown finish month" });
+        heading.createSpan({ cls: "manager-library-muted", text: String(group.items.length) });
+        for (const game of group.items) this.renderCard(game);
+      }
+    } else {
+      for (const game of games) this.renderCard(game);
+    }
   }
 
   private renderCard(game: LibraryItem): void {
     const statusLabel = game.status === "playing" ? CATEGORIES[game.kind].active : STATUS_LABELS[game.status];
-    const card = this.cardsEl.createDiv({ cls: "manager-library-card" });
-    const open = card.createEl("button", { cls: "manager-library-cover-button", attr: { "aria-label": `Open ${game.title}`, title: game.title } });
+    const card = this.cardsEl.createDiv({ cls: "manager-library-card", attr: {
+      role: "button", tabindex: "0", "aria-label": `Open ${game.title}`, "aria-keyshortcuts": "Shift+F10"
+    } });
+    this.bindCardActions(card, game);
+    const open = card.createDiv({ cls: "manager-library-cover-button", attr: { title: game.title } });
     const cover = this.covers.get(game.path);
     const fallback = () => { open.empty(); setIcon(open.createDiv({ cls: "manager-library-cover-placeholder" }), CATEGORIES[game.kind].icon); };
     if (cover) {
       const image = open.createEl("img", { attr: { src: cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
       image.addEventListener("error", fallback, { once: true });
     } else fallback();
-    open.addEventListener("click", () => void this.openNote(game.path));
     const badge = card.createSpan({ cls: `manager-library-status is-${game.status}`, text: statusLabel });
     badge.setAttribute("aria-label", `Status: ${statusLabel}`);
     const body = card.createDiv({ cls: "manager-library-card-body" });
-    if (this.kind === "all") {
-      const type = body.createDiv({ cls: "manager-library-item-type manager-library-muted" });
-      setIcon(type.createSpan(), CATEGORIES[game.kind].icon);
-      type.createSpan({ text: CATEGORIES[game.kind].label });
+    const type = body.createDiv({ cls: "manager-library-item-type manager-library-muted" });
+    setIcon(type.createSpan(), CATEGORIES[game.kind].icon);
+    type.createSpan({ text: CATEGORIES[game.kind].label });
+    if (game.originFlags.length) {
+      const flags = type.createSpan({ cls: "manager-library-origin-flags" });
+      for (const flag of game.originFlags) {
+        flags.createSpan({ text: flag.emoji, attr: { title: flag.label, "aria-label": flag.label } });
+      }
     }
-    const title = body.createEl("button", { cls: "manager-library-title", text: game.title, attr: { title: game.title } });
-    title.addEventListener("click", () => void this.openNote(game.path));
+    body.createSpan({ cls: "manager-library-title", text: game.title, attr: { title: game.title } });
     const info = [game.kind === "game" ? game.platforms.join(" · ") : game.creators.join(" · "), game.released?.slice(0, 4)].filter(Boolean).join(" · ");
     if (info || game.kind === "game") body.createDiv({ text: info || "Platform not set", cls: "manager-library-muted manager-library-platforms" });
-    if (game.kind !== "game" && game.origins.length) body.createDiv({ text: game.origins.join(" · "), cls: "manager-library-muted" });
     const metadata = body.createDiv({ cls: "manager-library-card-metadata" });
     if (game.kind === "game" && game.playtime !== undefined && game.playtime > 0) {
       const time = metadata.createSpan({ text: formatHours(game.playtime) });
@@ -327,27 +380,84 @@ class GameLibraryView extends ItemView {
     }
     if (game.rating) metadata.createSpan({ text: /[⭐★]/u.test(game.rating) ? game.rating : `★ ${game.rating}`, cls: "manager-library-rating" });
     if (game.kind === "game" && game.lastPlayed) body.createDiv({ text: `Last played ${game.lastPlayed}`, cls: "manager-library-muted" });
-    if (game.kind !== "game" && game.finished && game.status === "completed") body.createDiv({ text: `Finished ${game.finished}`, cls: "manager-library-muted" });
+    if (game.finished && game.status === "completed") body.createDiv({ text: `Finished ${game.finished}`, cls: "manager-library-muted" });
     const progress = progressPercent(game);
     const unit = game.kind === "anime" ? "Episodes" : "Chapters";
     if (progress !== undefined) {
       body.createDiv({ text: `${unit} ${game.progress}/${game.kind === "anime" ? game.episodes : game.chapters} (${progress}%)`, cls: "manager-library-muted" });
       body.createEl("progress", { cls: "manager-library-bar", attr: { value: String(progress), max: "100", "aria-label": `${game.title} ${unit.toLowerCase()} progress` } });
     }
+  }
+
+  private cardMenu(game: LibraryItem): Menu {
+    const menu = new Menu();
+    menu.addItem((item) => item.setTitle("Open note").setIcon("file-text").onClick(() => void this.openNote(game.path)));
     if (game.kind === "movie") {
-      const watched = game.status === "completed";
-      const action = body.createEl("button", { cls: "manager-library-progress-action", text: watched ? "Open note" : "Mark watched" });
-      action.addEventListener("click", () => {
-        if (watched) void this.openNote(game.path);
-        else { action.disabled = true; void this.markWatched(game.path).finally(() => { action.disabled = false; }); }
-      });
-      return;
+      if (game.status !== "completed") menu.addItem((item) => item.setTitle("Mark watched").setIcon("check").onClick(() => void this.markWatched(game.path)));
+    } else {
+      menu.addItem((item) => item.setTitle("Update progress").setIcon("list-checks").onClick(() => {
+        const file = this.app.vault.getAbstractFileByPath(game.path);
+        if (file instanceof TFile) this.actions.openProgress(file);
+        else { new Notice("Media note no longer exists."); this.reload(); }
+      }));
     }
-    const action = body.createEl("button", { cls: "manager-library-progress-action", text: "Update progress" });
-    action.addEventListener("click", () => {
-      const file = this.app.vault.getAbstractFileByPath(game.path);
-      if (file instanceof TFile) this.actions.openProgress(file); else this.reload();
+    return menu;
+  }
+
+  private bindCardActions(card: HTMLElement, game: LibraryItem): void {
+    let holdTimer: number | undefined;
+    let touchStart: { x: number; y: number } | undefined;
+    let menuOpenedForGesture = false;
+    const clearHold = () => {
+      if (holdTimer !== undefined) window.clearTimeout(holdTimer);
+      holdTimer = undefined;
+      touchStart = undefined;
+    };
+    const openMenuAt = (x: number, y: number) => {
+      if (!card.isConnected || menuOpenedForGesture) return;
+      menuOpenedForGesture = true;
+      this.cardMenu(game).showAtPosition({ x, y }, card.ownerDocument);
+    };
+
+    card.addEventListener("click", (event) => {
+      if (menuOpenedForGesture) { event.preventDefault(); return; }
+      if (event.button === 0) void this.openNote(game.path);
     });
+    card.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearHold();
+      openMenuAt(event.clientX, event.clientY);
+    });
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        event.preventDefault();
+        menuOpenedForGesture = false;
+        const bounds = card.getBoundingClientRect();
+        openMenuAt(bounds.left, bounds.top);
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (!event.repeat) void this.openNote(game.path);
+      }
+    });
+
+    // Touch devices may not emit contextmenu on long-press. Keep the gesture
+    // available without blocking scrolling or opening the note on release.
+    card.addEventListener("pointerdown", (event) => {
+      clearHold();
+      menuOpenedForGesture = false;
+      if (event.pointerType !== "touch" || !event.isPrimary) return;
+      const start = { x: event.clientX, y: event.clientY };
+      touchStart = start;
+      holdTimer = window.setTimeout(() => {
+        clearHold();
+        openMenuAt(start.x, start.y);
+      }, 500);
+    });
+    card.addEventListener("pointermove", (event) => {
+      if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 10) clearHold();
+    });
+    for (const eventName of ["pointerup", "pointercancel", "pointerleave"] as const) card.addEventListener(eventName, clearHold);
   }
 
   private async markWatched(path: string): Promise<void> {

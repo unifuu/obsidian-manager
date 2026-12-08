@@ -1,0 +1,27 @@
+interface RootNote {
+  basename: string;
+}
+
+interface NoteRules {
+  noteRelationMappings: { property: string; targetFolder: string }[];
+  questionNoteTargetFolder: string;
+  nounNoteTargetFolder: string;
+}
+
+export function planRootNoteMoves<T extends RootNote>(
+  notes: T[],
+  rules: NoteRules,
+  isReferenced: (property: string, note: T) => boolean
+): { note: T; category: "property" | "question" | "noun"; targetFolder: string }[] {
+  const plan: { note: T; category: "property" | "question" | "noun"; targetFolder: string }[] = [];
+  const folder = (value: string) => value.trim().replace(/\/+$/, "");
+  for (const note of notes) {
+    const mapping = rules.noteRelationMappings.find((rule) =>
+      rule.property.trim() && folder(rule.targetFolder) && isReferenced(rule.property.trim(), note));
+    if (mapping) plan.push({ note, category: "property", targetFolder: folder(mapping.targetFolder) });
+    else if (/[?？]$/.test(note.basename)) plan.push({ note, category: "question", targetFolder: folder(rules.questionNoteTargetFolder) });
+    else plan.push({ note, category: "noun", targetFolder: folder(rules.nounNoteTargetFolder) });
+  }
+  const order = { property: 0, question: 1, noun: 2 };
+  return plan.sort((a, b) => order[a.category] - order[b.category]);
+}

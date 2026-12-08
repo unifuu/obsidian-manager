@@ -38,15 +38,17 @@ import {
 } from "./text-normalization";
 import { registerGameLibraryView } from "./game-library/library-view";
 import { DEFAULT_GAME_LIBRARY_SETTINGS, GameLibrarySettings, GameLibrarySync, normalizeGameLibrarySettings, renderGameLibrarySettings } from "./game-library/sync";
+import { planRootNoteMoves } from "./organizer-notes";
 import { isRootLevelVaultPath, isVaultPathInFolder } from "./organizer-images";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 const SHOW_DELAY_MS = 250;
 const HIDE_DELAY_MS = 120;
-const TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Topic.md";
-const ROOT_NOTE_TARGET_FOLDER = "🍵 Mindset/Nouns";
+const QUESTION_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Question.md";
+const LEGACY_TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Topic.md";
+const DEFAULT_NOUN_NOTE_TARGET_FOLDER = "🍵 Mindset/Nouns";
 const TEXT_NORMALIZATION_RULES_CONFIG_PATH = "config/text-normalization-rules.json";
-const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Questions"]);
+const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Topics"]);
 
 interface FolderMapping {
   noteFolder: string;
@@ -71,6 +73,7 @@ interface RelationMapping {
 interface OrganizerRuleDefaults {
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
+  nounNoteTargetFolder: string;
 }
 
 interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLibrarySettings {
@@ -80,6 +83,7 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLi
   folderMappings: FolderMapping[];
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
+  nounNoteTargetFolder: string;
 }
 
 const DEFAULT_SETTINGS: ObsidianEveSettings = {
@@ -89,7 +93,8 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   folderMappings: [],
   noteRelationMappings: [
   ],
-  questionNoteTargetFolder: "",
+  questionNoteTargetFolder: "🍵 Mindset/Questions",
+  nounNoteTargetFolder: DEFAULT_NOUN_NOTE_TARGET_FOLDER,
   ...DEFAULT_ACTIVITY_SETTINGS,
   ...DEFAULT_METADATA_SETTINGS,
   ...DEFAULT_GAME_LIBRARY_SETTINGS
@@ -235,7 +240,8 @@ export default class ObsidianEvePlugin extends Plugin {
     const configuredQuestionTarget = typeof source.questionNoteTargetFolder === "string"
       ? source.questionNoteTargetFolder
       : organizerDefaults.questionNoteTargetFolder;
-    const needsQuestionTargetMigration = (configuredQuestionTarget === "" || LEGACY_QUESTION_NOTE_TARGET_FOLDERS.has(configuredQuestionTarget))
+    const needsQuestionTargetMigration = typeof source.nounNoteTargetFolder !== "string"
+      && LEGACY_QUESTION_NOTE_TARGET_FOLDERS.has(configuredQuestionTarget)
       && !LEGACY_QUESTION_NOTE_TARGET_FOLDERS.has(organizerDefaults.questionNoteTargetFolder);
     this.settings = {
       ...DEFAULT_SETTINGS,
@@ -246,6 +252,8 @@ export default class ObsidianEvePlugin extends Plugin {
       noteRelationMappings: this.normalizeRelationMappings(
         Array.isArray(source.noteRelationMappings) ? source.noteRelationMappings : organizerDefaults.noteRelationMappings
       ),
+      nounNoteTargetFolder: typeof source.nounNoteTargetFolder === "string"
+        ? source.nounNoteTargetFolder : organizerDefaults.nounNoteTargetFolder,
       questionNoteTargetFolder: needsQuestionTargetMigration
         ? organizerDefaults.questionNoteTargetFolder
         : configuredQuestionTarget,
@@ -272,6 +280,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private async loadOrganizerRuleDefaults(): Promise<OrganizerRuleDefaults> {
     const fallback: OrganizerRuleDefaults = {
       noteRelationMappings: [...DEFAULT_SETTINGS.noteRelationMappings],
+      nounNoteTargetFolder: DEFAULT_SETTINGS.nounNoteTargetFolder,
       questionNoteTargetFolder: DEFAULT_SETTINGS.questionNoteTargetFolder
     };
     if (!this.manifest.dir) return fallback;
@@ -283,6 +292,8 @@ export default class ObsidianEvePlugin extends Plugin {
           ? parsed.noteRelationMappings.filter((mapping): mapping is RelationMapping =>
             typeof mapping?.property === "string" && typeof mapping?.targetFolder === "string")
           : fallback.noteRelationMappings,
+        nounNoteTargetFolder: typeof parsed.nounNoteTargetFolder === "string"
+          ? parsed.nounNoteTargetFolder : fallback.nounNoteTargetFolder,
         questionNoteTargetFolder: typeof parsed.questionNoteTargetFolder === "string"
           ? parsed.questionNoteTargetFolder
           : fallback.questionNoteTargetFolder
@@ -509,9 +520,7 @@ export default class ObsidianEvePlugin extends Plugin {
     const markdownFiles = this.app.vault.getMarkdownFiles();
     const moves: string[] = [];
     const errors: string[] = [];
-    await this.organizeQuestionRootNotes(markdownFiles, moves, errors);
-    await this.organizeReferencedRootNotes(markdownFiles, moves, errors);
-    await this.organizeRemainingRootNotes(markdownFiles, moves, errors);
+    await this.organizeRootNotes(markdownFiles, moves, errors);
     await this.organizeEmbeddedImages(markdownFiles, moves, errors);
     await this.organizeCoverImages(markdownFiles, moves, errors);
 
@@ -520,20 +529,34 @@ export default class ObsidianEvePlugin extends Plugin {
     if (errors.length) console.error("Obsidian Manager organization errors:", errors);
   }
 
-  private async organizeQuestionRootNotes(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    const targetFolder = this.settings.questionNoteTargetFolder.replace(/\/$/, "");
-    if (!targetFolder) return;
-    for (const file of files.filter((item) => !item.path.includes("/") && item.basename.endsWith("?"))) {
-      await this.moveFile(file, targetFolder, moves, errors);
-      if (file.parent?.path === targetFolder) await this.insertTopicTemplate(file, errors);
+  private async organizeRootNotes(files: TFile[], moves: string[], errors: string[]): Promise<void> {
+    const plan = planRootNoteMoves(
+      files.filter((file) => isRootLevelVaultPath(file.path)),
+      this.settings,
+      (property, note) => files.some((source) => {
+        if (source === note) return false;
+        const value = this.app.metadataCache.getFileCache(source)?.frontmatter?.[property];
+        return (Array.isArray(value) ? value : [value]).some((item) => {
+          const path = extractLinkPath(item);
+          return path !== null && this.resolveNote(path, source.path) === note;
+        });
+      })
+    );
+    for (const { note, category, targetFolder } of plan) {
+      if (!targetFolder) continue;
+      await this.moveFile(note, targetFolder, moves, errors);
+      if (category === "question" && !isRootLevelVaultPath(note.path)) {
+        await this.insertQuestionTemplate(note, errors);
+      }
     }
   }
 
-  private async insertTopicTemplate(file: TFile, errors: string[]): Promise<void> {
+  private async insertQuestionTemplate(file: TFile, errors: string[]): Promise<void> {
     try {
-      const template = this.app.vault.getAbstractFileByPath(TOPIC_NOTE_TEMPLATE_PATH);
+      const template = this.app.vault.getAbstractFileByPath(QUESTION_NOTE_TEMPLATE_PATH)
+        ?? this.app.vault.getAbstractFileByPath(LEGACY_TOPIC_NOTE_TEMPLATE_PATH);
       if (!(template instanceof TFile)) {
-        errors.push(`${file.path}: topic template ${TOPIC_NOTE_TEMPLATE_PATH} was not found.`);
+        errors.push(`${file.path}: question template ${QUESTION_NOTE_TEMPLATE_PATH} was not found.`);
         return;
       }
       const templateContent = await this.app.vault.read(template);
@@ -555,32 +578,7 @@ export default class ObsidianEvePlugin extends Plugin {
         return `${content.replace(/\s*$/, "")}${separator}${templateBody}\n`;
       });
     } catch (error) {
-      errors.push(`${file.path}: could not insert topic template: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  private async organizeReferencedRootNotes(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    for (const mapping of this.settings.noteRelationMappings) {
-      const property = mapping.property.trim();
-      const targetFolder = mapping.targetFolder.replace(/\/$/, "");
-      if (!property || !targetFolder) continue;
-
-      for (const rootNote of files.filter((file) => !file.path.includes("/"))) {
-        const referenced = files.some((source) => {
-          const value = this.app.metadataCache.getFileCache(source)?.frontmatter?.[property];
-          return (Array.isArray(value) ? value : [value]).some((item) => {
-            const path = extractLinkPath(item);
-            return path !== null && this.resolveNote(path, source.path)?.path === rootNote.path;
-          });
-        });
-        if (referenced) await this.moveFile(rootNote, targetFolder, moves, errors);
-      }
-    }
-  }
-
-  private async organizeRemainingRootNotes(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    for (const file of files.filter((item) => !item.path.includes("/") && !item.basename.endsWith("?"))) {
-      await this.moveFile(file, ROOT_NOTE_TARGET_FOLDER, moves, errors);
+      errors.push(`${file.path}: could not insert question template: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -686,6 +684,8 @@ class ObsidianEveSettingTab extends PluginSettingTab {
   }
 
   private renderOrganizerSettings(containerEl: HTMLElement): void {
+    this.renderRelationMappings(containerEl);
+    containerEl.createEl("h3", { text: "Image organization" });
     new Setting(containerEl)
       .setName("Cover property")
       .setDesc("Frontmatter property Manager uses to find a local cover image.")
@@ -699,7 +699,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .setDesc("Only image files stored directly in the vault root are organized. Images already inside folders are skipped.");
 
     this.renderFolderMappings(containerEl);
-    this.renderRelationMappings(containerEl);
   }
 
   private renderTextNormalizationSettings(containerEl: HTMLElement): void {
@@ -765,14 +764,14 @@ class ObsidianEveSettingTab extends PluginSettingTab {
   }
 
   private renderRelationMappings(containerEl: HTMLElement): void {
-    containerEl.createEl("h3", { text: "Related root-note rules" });
+    containerEl.createEl("h3", { text: "1. Properties" });
     containerEl.createEl("p", {
       cls: "setting-item-description",
-      text: "Move a root-level note when another note references it through the selected frontmatter property."
+      text: "Move root-level notes referenced by a configured property. The first matching rule wins, before Questions and Nouns."
     });
     for (const [index, mapping] of this.plugin.settings.noteRelationMappings.entries()) {
       new Setting(containerEl)
-        .setName(`Relation rule ${index + 1}`)
+        .setName(`Property rule ${index + 1}`)
         .setDesc("Match a frontmatter property with its destination folder.")
         .addText((text) => text.setPlaceholder("Property, e.g. studio").setValue(mapping.property).onChange(async (value) => {
           mapping.property = value.trim(); await this.plugin.saveSettings();
@@ -785,17 +784,26 @@ class ObsidianEveSettingTab extends PluginSettingTab {
         }));
     }
     new Setting(containerEl)
-      .setName("Add related-note rule")
+      .setName("Add property rule")
       .setDesc("Create another property and destination-folder mapping.")
       .addButton((button) => button.setButtonText("Add rule").onClick(async () => {
         this.plugin.settings.noteRelationMappings.push({ property: "", targetFolder: "" }); await this.plugin.saveSettings(); this.display();
       }));
 
+    containerEl.createEl("h3", { text: "2. Questions" });
     new Setting(containerEl)
-      .setName("Topic-note target folder")
-      .setDesc("Destination for root-level notes whose filenames end in a question mark.")
-      .addText((text) => text.setPlaceholder("Topics").setValue(this.plugin.settings.questionNoteTargetFolder).onChange(async (value) => {
+      .setName("Question-note target folder")
+      .setDesc("Destination for unmatched root-level notes whose filenames end in a question mark. Leave empty to skip.")
+      .addText((text) => text.setPlaceholder("Questions").setValue(this.plugin.settings.questionNoteTargetFolder).onChange(async (value) => {
         this.plugin.settings.questionNoteTargetFolder = value.trim(); await this.plugin.saveSettings();
+      }));
+
+    containerEl.createEl("h3", { text: "3. Nouns" });
+    new Setting(containerEl)
+      .setName("Noun-note target folder")
+      .setDesc("Destination for remaining root-level notes that do not match a property rule or question. Leave empty to skip.")
+      .addText((text) => text.setPlaceholder("Nouns").setValue(this.plugin.settings.nounNoteTargetFolder).onChange(async (value) => {
+        this.plugin.settings.nounNoteTargetFolder = value.trim(); await this.plugin.saveSettings();
       }));
   }
 

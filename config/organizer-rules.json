@@ -1,11 +1,26 @@
 {
   "noteRelationMappings": [
-    { "property": "studio", "targetFolder": "☁️ Infras/Options/Studios" },
-    { "property": "series", "targetFolder": "☁️ Infras/Options/Series" },
-    { "property": "origin", "targetFolder": "☁️ Infras/Options/Countries" },
-    { "property": "author", "targetFolder": "☁️ Infras/Options/Authors" },
-    { "property": "director", "targetFolder": "☁️ Infras/Options/Directors" },
-    { "property": "series", "targetFolder": "☁️ Infras/Options/Series" }
+    {
+      "property": "studio",
+      "targetFolder": "☁️ Infras/Options/Studios"
+    },
+    {
+      "property": "series",
+      "targetFolder": "☁️ Infras/Options/Series"
+    },
+    {
+      "property": "origin",
+      "targetFolder": "☁️ Infras/Options/Countries"
+    },
+    {
+      "property": "author",
+      "targetFolder": "☁️ Infras/Options/Authors"
+    },
+    {
+      "property": "director",
+      "targetFolder": "☁️ Infras/Options/Directors"
+    }
   ],
-  "questionNoteTargetFolder": "🍵 Mindset/Topics"
+  "questionNoteTargetFolder": "🍵 Mindset/Questions",
+  "nounNoteTargetFolder": "🍵 Mindset/Nouns"
 }

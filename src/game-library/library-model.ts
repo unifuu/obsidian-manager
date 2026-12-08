@@ -3,7 +3,7 @@ import { isMediaNote, type Frontmatter, type MediaKind } from "./matching";
 export const MEDIA_ORDER: readonly MediaKind[] = ["game", "book", "anime", "movie"];
 
 export type LibraryStatus = "playing" | "completed" | "on-hold" | "not-started";
-export type LibrarySort = "title" | "last-played" | "playtime" | "released" | "rating" | "progress" | "finished";
+export type LibrarySort = "type" | "title" | "last-played" | "playtime" | "released" | "rating" | "progress" | "finished";
 export interface LibraryItem {
   kind: MediaKind;
   path: string;
@@ -11,6 +11,7 @@ export interface LibraryItem {
   aliases: string[];
   platforms: string[];
   origins: string[];
+  originFlags: { emoji: string; label: string }[];
   creators: string[];
   status: LibraryStatus;
   playtime?: number;
@@ -36,6 +37,52 @@ export function labelValues(value: unknown): string[] {
     const markdown = item.trim().match(/^!?\[([^\]]+)\]\(([^)]+)\)$/);
     return [(wiki ? wiki[2] || wiki[1].split("/").pop() || "" : markdown ? markdown[1] : item).trim()].filter(Boolean);
   });
+}
+
+// Origin notes normally include a flag in their filenames. Also support plain
+// country names and codes without making any network requests.
+let countryCodes: Map<string, string> | undefined;
+function countryCode(label: string): string | undefined {
+  if (!countryCodes) {
+    countryCodes = new Map(Object.entries({
+      "united states of america": "US", usa: "US", uk: "GB", "south korea": "KR",
+      "russia": "RU", "taiwan": "TW", "hong kong": "HK",
+      "united states": "US", "united kingdom": "GB", "japan": "JP", "france": "FR",
+      "germany": "DE", "china": "CN", "canada": "CA", "singapore": "SG", "poland": "PL",
+      "netherlands": "NL"
+    }));
+    if (typeof Intl.DisplayNames === "function") {
+      const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+      for (let first = 65; first <= 90; first++) {
+        for (let second = 65; second <= 90; second++) {
+          const code = String.fromCharCode(first, second);
+          const name = regions.of(code);
+          if (name) {
+            countryCodes.set(name.toLowerCase(), code);
+            countryCodes.set(code.toLowerCase(), code);
+          }
+        }
+      }
+    }
+  }
+  return countryCodes.get(label.trim().toLowerCase());
+}
+
+export function originFlags(value: unknown): LibraryItem["originFlags"] {
+  const flags = new Map<string, string>();
+  for (const item of Array.isArray(value) ? value : [value]) {
+    if (typeof item !== "string") continue;
+    const label = labelValues(item)[0];
+    if (!label) continue;
+    const wiki = item.trim().match(/^!?\[\[([^\]|]+)(?:\|[^\]]+)?\]\]$/);
+    const markdown = item.trim().match(/^!?\[[^\]]+\]\(([^)]+)\)$/);
+    const target = (wiki?.[1] ?? markdown?.[1] ?? "").split("/").pop() ?? "";
+    const explicit = (label + " " + target).match(/[\u{1F1E6}-\u{1F1FF}]{2}/u)?.[0];
+    const code = explicit ? undefined : countryCode(label) ?? countryCode(target.replace(/\.md$/i, ""));
+    const emoji = explicit ?? (code ? [...code].map((letter) => String.fromCodePoint(0x1F1A5 + letter.charCodeAt(0))).join("") : undefined);
+    if (emoji && !flags.has(emoji)) flags.set(emoji, label);
+  }
+  return [...flags].map(([emoji, label]) => ({ emoji, label }));
 }
 
 export function numeric(value: unknown): number | undefined {
@@ -90,6 +137,7 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
     aliases: [...new Set([basename, ...labelValues(properties.aliases)])],
     platforms: kind === "game" ? [...new Set(labelValues(properties.platform))] : [],
     origins: [...new Set(labelValues(properties.origin))],
+    originFlags: originFlags(properties.origin),
     creators: [...new Set(labelValues(properties[kind === "movie" ? "director" : kind === "book" ? "author" : "studio"]))],
     status: libraryStatus(properties),
     playtime: numeric(properties.playtime), lastPlayed: dateValue(properties.last_played),
@@ -132,6 +180,7 @@ export function filterLibrary(games: LibraryItem[], options: { query: string; st
     .sort((a, b) => {
       let result = 0;
       switch (options.sort) {
+        case "type": result = MEDIA_ORDER.indexOf(a.kind) - MEDIA_ORDER.indexOf(b.kind); break;
         case "playtime": result = compareOptionalNumber(a.playtime, b.playtime); break;
         case "last-played": result = compareOptionalDate(a.lastPlayed, b.lastPlayed); break;
         case "finished": result = compareOptionalDate(a.finished, b.finished); break;
@@ -141,6 +190,24 @@ export function filterLibrary(games: LibraryItem[], options: { query: string; st
       }
       return result || a.title.localeCompare(b.title) || a.path.localeCompare(b.path);
     });
+}
+
+export function defaultLibrarySort(tab: MediaKind | "all", status: LibraryStatus | "all"): LibrarySort {
+  return status === "completed" ? "finished" : tab === "all" ? "type" : "title";
+}
+
+// Keep dates newest first within each calendar month, without inventing a
+// month for missing or year-only completion dates.
+export function completionMonthGroups(items: LibraryItem[]): { month: string | undefined; items: LibraryItem[] }[] {
+  const groups = new Map<string | undefined, LibraryItem[]>();
+  const sorted = [...items].sort((a, b) => compareOptionalDate(a.finished, b.finished) || a.title.localeCompare(b.title) || a.path.localeCompare(b.path));
+  for (const item of sorted) {
+    const month = item.finished?.match(/^\d{4}-(?:0[1-9]|1[0-2])(?=-|$)/)?.[0];
+    const group = groups.get(month) ?? [];
+    group.push(item);
+    groups.set(month, group);
+  }
+  return [...groups].sort(([a], [b]) => compareOptionalDate(a, b)).map(([month, items]) => ({ month, items }));
 }
 
 export function librarySummary(games: LibraryItem[]) {
