@@ -138,3 +138,14 @@ export function editTimelineRow(body: string, item: NoteActivity, title: string,
   lines[matches[0]] = prefix + clock(timing.time) + " · " + label + title.replace(/<!--/g, "&lt;!--") + marker;
   return lines.join("");
 }
+
+/** Remove exactly one unchanged editable row without touching surrounding Markdown. */
+export function deleteTimelineRow(body: string, item: NoteActivity): string {
+  if (!item.sourceRow) throw new Error("This timeline entry cannot be deleted.");
+  const lines = body.split(/(\r?\n)/);
+  const matches = lines.map((line, index) => line === item.sourceRow ? index : -1).filter(index => index >= 0);
+  if (matches.length !== 1) throw new Error("Entry changed or is ambiguous. Refresh and try again.");
+  const index = matches[0];
+  lines.splice(index, /\r?\n/.test(lines[index + 1] ?? "") ? 2 : 1);
+  return lines.join("");
+}

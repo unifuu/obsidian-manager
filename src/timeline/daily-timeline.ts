@@ -1,10 +1,10 @@
 import { timelineNoteColor } from "./timeline-cover";
-import { monthlyPath } from "./timeline-notes";
 import { App, Component, Notice, Modal, setIcon } from "obsidian";
 import { renderTimelineTitle } from "./timeline-title";
 import { AppleSchedule } from "./calendar-timeline";
 import { NoteActivity, NoteTimeline } from "./note-timeline";
-import { formatMinutes, resolveJottingTime } from "./jotting-time";
+import { formatMinutes, resolveJottingTime, shiftJottingTime } from "./jotting-time";
+import { attachJottingLinks } from "../daily-notes/jotting-links";
 import { localDay } from "../daily-notes/today-model";
 
 export function renderDailyTimeline(app: App, root: HTMLElement, scope: Component, selected: Date, notes: NoteTimeline, calendar: AppleSchedule | null, getCoverField: () => string = () => "cover"): void {
@@ -36,7 +36,7 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
     const rows = activity.map(item => ({ entry: item, at: item.time, allDay: !!item.allDay, time: item.allDay ? "All day" : clock(item.time), label: item.label ?? item.kind, title: item.detail ?? item.display ?? item.path, path: item.path }))
       .sort((a, b) => b.at - a.at);
     for (const item of rows) {
-      const color = timelineNoteColor(app, item.title, item.path, monthlyPath(day));
+      const color = timelineNoteColor(app, item.title, item.path, notes.monthlyPath(day));
       const row = list.createDiv({
         cls: "manager-history-stream-row" + (color ? " manager-timeline-note-color" : ""),
         attr: color ? { style: "--manager-timeline-note-color: " + color } : undefined
@@ -48,8 +48,11 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
         const editEntry = () => {
           const modal = new Modal(app);
           modal.titleEl.setText("Edit timeline entry");
-          const title = modal.contentEl.createEl("input", { type: "text", value: item.entry.detail ?? item.title, attr: { "aria-label": "Activity title" } });
+          const titleBox = modal.contentEl.createDiv({ cls: "manager-timeline-edit-title-box" });
+          const title = titleBox.createEl("input", { type: "text", value: item.entry.detail ?? item.title, attr: { "aria-label": "Activity title" } });
           title.addClass("manager-timeline-edit-title");
+          const closeSuggestions = attachJottingLinks(app, scope, title, titleBox, notes.monthlyPath(day), getCoverField);
+          modal.onClose = () => closeSuggestions();
           const times = modal.contentEl.createDiv({ cls: "manager-jotting-time" });
           const field = (label: string, value: string) => {
             const group = times.createEl("label", { cls: "manager-jotting-time-field" });
@@ -57,7 +60,31 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
             return group.createEl("input", { type: "text", value, attr: { placeholder: "HH:mm" } });
           };
           const start = field("Start (24-hour)", clock(item.entry.time));
+          const shiftTime = (amount: number) => {
+            start.value = shiftJottingTime(start.value, amount, clock(item.entry.time));
+          };
+          const earlier = times.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes earlier", "aria-label": "30 minutes earlier" } });
+          setIcon(earlier, "minus");
+          earlier.onclick = () => shiftTime(-30);
+          const later = times.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes later", "aria-label": "30 minutes later" } });
+          setIcon(later, "plus");
+          later.onclick = () => shiftTime(30);
           const actions = modal.contentEl.createDiv({ cls: "manager-today-actions" });
+          if (item.entry.kind === "Logged") {
+            const remove = actions.createEl("button", { attr: { title: "Delete log entry", "aria-label": "Delete log entry" } });
+            setIcon(remove, "trash-2");
+            remove.onclick = async () => {
+              remove.disabled = true;
+              try {
+                await notes.deleteEntry(day, item.entry);
+                modal.close();
+                await readNotes();
+              } catch (error) {
+                new Notice(error instanceof Error ? error.message : "Could not delete timeline entry.");
+                remove.disabled = false;
+              }
+            };
+          }
           const cancel = actions.createEl("button", { attr: { title: "Cancel", "aria-label": "Cancel" } });
           setIcon(cancel, "x");
           cancel.onclick = () => modal.close();
@@ -86,7 +113,7 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
         addEditDot("manager-timeline-dot", "Edit timeline entry");
       }
       body.createSpan({ cls: "manager-timeline-kind manager-today-muted", text: item.label });
-      renderTimelineTitle(app, body, item.title, item.path, item.path || monthlyPath(day));
+      renderTimelineTitle(app, body, item.title, item.path, item.path || notes.monthlyPath(day));
     }
     if (!rows.length) list.createEl("p", { cls: "manager-today-muted", text: "No activity for this day yet." });
   };

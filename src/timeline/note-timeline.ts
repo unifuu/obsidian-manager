@@ -2,7 +2,7 @@ import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
 import { localDay } from "../daily-notes/today-model";
 
 import { JottingTime, resolveJottingTime } from "./jotting-time";
-import { TimelineNotes } from "./timeline-notes";
+import { DEFAULT_TIMELINE_FOLDER, TimelineNotes } from "./timeline-notes";
 import type { CalendarItem } from "./calendar-timeline";
 
 import { snapshot, Snapshot } from "./timeline-changes";
@@ -17,8 +17,8 @@ export class NoteTimeline {
   private readonly dashboardEdits = new Set<TFile>();
   private finishEdit?: (file: TFile, content: string) => void;
   private readonly markdown: TimelineNotes;
-  constructor(private plugin: Plugin) {
-    this.markdown = new TimelineNotes(plugin.app);
+  constructor(private plugin: Plugin, getTimelineFolder: () => string = () => DEFAULT_TIMELINE_FOLDER) {
+    this.markdown = new TimelineNotes(plugin.app, getTimelineFolder);
     const { vault, workspace } = plugin.app;
     let active = true;
     plugin.register(() => { active = false; });
@@ -128,6 +128,7 @@ export class NoteTimeline {
     this.listeners.add(callback);
     return () => this.listeners.delete(callback);
   }
+  monthlyPath(day: string): string { return this.markdown.monthlyPath(day); }
   async read(day: string): Promise<NoteActivity[]> {
     await this.pending;
     return this.markdown.read(day);
@@ -162,6 +163,13 @@ export class NoteTimeline {
   editEntry(day: string, item: NoteActivity, title: string, selection: JottingTime): Promise<void> {
     const timing = resolveJottingTime(selection);
     const write = this.pending.then(() => this.markdown.edit(day, item, title, timing)).then(() => {
+      this.listeners.forEach(notify => notify(day));
+    });
+    this.pending = write.catch(() => {});
+    return write;
+  }
+  deleteEntry(day: string, item: NoteActivity): Promise<void> {
+    const write = this.pending.then(() => this.markdown.delete(day, item)).then(() => {
       this.listeners.forEach(notify => notify(day));
     });
     this.pending = write.catch(() => {});

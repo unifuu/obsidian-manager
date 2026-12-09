@@ -2,7 +2,7 @@ import { rankLinkCandidates } from "../cover-preview/link-ranking";
 import { addCoverThumbnail, noteCoverUrl } from "../cover-preview/cover-thumbnail";
 import { App, Component, prepareFuzzySearch, TFile } from "obsidian";
 
-export function attachJottingLinks(app: App, scope: Component, input: HTMLTextAreaElement, container: HTMLElement, sourcePath: string, getCoverField: () => string): () => void {
+export function attachJottingLinks(app: App, scope: Component, input: HTMLTextAreaElement | HTMLInputElement, container: HTMLElement, sourcePath: string, getCoverField: () => string): () => void {
   const popup = container.createDiv({ cls: "manager-jotting-suggestions", attr: { role: "listbox", "aria-label": "Note suggestions" } });
   popup.hide();
   let matches: TFile[] = [];
@@ -16,7 +16,7 @@ export function attachJottingLinks(app: App, scope: Component, input: HTMLTextAr
   };
   const findToken = () => {
     const end = input.selectionStart;
-    if (end < 2 || end !== input.selectionEnd) return;
+    if (end === null || end < 2 || end !== input.selectionEnd) return;
     const start = input.value.lastIndexOf("[[", end - 2);
     if (start < 0 || input.value[start - 1] === "\\") return;
     const query = input.value.slice(start + 2, end);

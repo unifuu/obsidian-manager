@@ -1,6 +1,5 @@
 import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
-import { monthlyPath } from "../timeline/timeline-notes";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline } from "../timeline/note-timeline";
 import { AppleSchedule } from "../timeline/calendar-timeline";
@@ -122,7 +121,7 @@ class TodayView extends ItemView {
       const input = captureBox.createEl("textarea", { attr: { rows: "1", placeholder: "Write something…", "aria-label": "Log" } });
       input.value = this.draft;
       input.oninput = () => { this.draft = input.value; };
-      const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, monthlyPath(day), this.getCoverField);
+      const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, this.notes.monthlyPath(day), this.getCoverField);
       const controls = captureBox.createDiv({ cls: "manager-today-actions" });
       const timingButton = controls.createEl("button", { attr: { title: "Choose activity time", "aria-label": "Choose activity time", "aria-expanded": "false" } });
       setIcon(timingButton, "clock");
@@ -371,8 +370,8 @@ class TodayView extends ItemView {
   }
 }
 
-export function registerTodayView(plugin: Plugin, getCoverField: () => string): void {
-  const notes = new NoteTimeline(plugin);
+export function registerTodayView(plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string): void {
+  const notes = new NoteTimeline(plugin, getTimelineFolder);
   const calendar = new AppleSchedule(plugin);
   plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField));
   const open = async () => {

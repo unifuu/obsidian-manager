@@ -21,6 +21,36 @@
       "targetFolder": "☁️ Infras/Options/Directors"
     }
   ],
-  "questionNoteTargetFolder": "🍵 Mindset/Questions",
-  "nounNoteTargetFolder": "🍵 Mindset/Nouns"
+  "embeddedImageFolderMappings": [
+    {
+      "noteFolder": "🍵 Mindsets",
+      "targetFolder": "☁️ Infras/Assets/Mindset"
+    },
+    {
+      "noteFolder": "Clips",
+      "targetFolder": "☁️ Infras/Assets/Clips"
+    },
+    {
+      "noteFolder": "💻 Devs",
+      "targetFolder": "☁️ Infras/Assets/Devs"
+    },
+    {
+      "noteFolder": "Games",
+      "targetFolder": "☁️ Infras/Assets/Games"
+    },
+    {
+      "noteFolder": "Animes",
+      "targetFolder": "☁️ Infras/Assets/Animes"
+    },
+    {
+      "noteFolder": "Journals",
+      "targetFolder": "☁️ Infras/Assets/Journals"
+    },
+    {
+      "noteFolder": "Books",
+      "targetFolder": "☁️ Infras/Assets/Books"
+    }
+  ],
+  "questionNoteTargetFolder": "🍵 Mindsets/Questions",
+  "nounNoteTargetFolder": "🍵 Mindsets/Nouns"
 }

@@ -1,6 +1,6 @@
 import { App, Notice, TFile, getFrontMatterInfo, normalizePath, parseYaml } from "obsidian";
 import { extractLinkPath, resolveNote } from "../shared/note-links";
-import { planRootNoteMoves } from "./organizer-notes";
+import { isDevelopmentNoteType, planRootNoteMoves } from "./organizer-notes";
 import { isRootLevelVaultPath, isVaultPathInFolder } from "./organizer-images";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
@@ -12,16 +12,6 @@ interface FolderMapping {
   targetFolder: string;
 }
 
-const EMBEDDED_IMAGE_FOLDER_MAPPINGS: readonly FolderMapping[] = [
-  { noteFolder: "🍵 Mindset", targetFolder: "☁️ Infras/Assets/Mindset" },
-  { noteFolder: "Clips", targetFolder: "☁️ Infras/Assets/Clips" },
-  { noteFolder: "💻 Devs", targetFolder: "☁️ Infras/Assets/Devs" },
-  { noteFolder: "Games", targetFolder: "☁️ Infras/Assets/Games" },
-  { noteFolder: "Animes", targetFolder: "☁️ Infras/Assets/Animes" },
-  { noteFolder: "Journals", targetFolder: "☁️ Infras/Assets/Journals" },
-  { noteFolder: "Books", targetFolder: "☁️ Infras/Assets/Books" }
-];
-
 interface RelationMapping {
   property: string;
   targetFolder: string;
@@ -31,6 +21,7 @@ interface RelationMapping {
 interface OrganizerSettings {
   coverField: string;
   folderMappings: FolderMapping[];
+  embeddedImageFolderMappings: FolderMapping[];
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
   nounNoteTargetFolder: string;
@@ -67,7 +58,8 @@ export class Organizer {
           const path = extractLinkPath(item);
           return path !== null && resolveNote(this.app, path, source.path) === note;
         });
-      })
+      }),
+      (note) => isDevelopmentNoteType(this.app.metadataCache.getFileCache(note)?.frontmatter?.type)
     );
     for (const { note, category, targetFolder } of plan) {
       if (!targetFolder) continue;
@@ -110,7 +102,8 @@ export class Organizer {
   }
 
   private async organizeEmbeddedImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    for (const mapping of EMBEDDED_IMAGE_FOLDER_MAPPINGS) {
+    for (const mapping of this.settings.embeddedImageFolderMappings) {
+      if (!mapping.noteFolder.trim() || !mapping.targetFolder.trim()) continue;
       const images = new Set<TFile>();
       for (const note of files.filter((file) => isVaultPathInFolder(file.path, mapping.noteFolder))) {
         for (const embed of this.app.metadataCache.getFileCache(note)?.embeds ?? []) {

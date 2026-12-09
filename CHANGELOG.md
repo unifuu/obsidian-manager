@@ -2,44 +2,36 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.20
+
+- Redesigned the Media Library with a compact Daily dashboard-inspired layout, denser responsive cover grids, and smaller cards that keep media details available.
+- Allowed games without chapter data to open the progress panel, including status suspension, and restored support for manual chapter totals.
+- Routed root-level Dev notes with `type: [[💻]]` or `type: dev` into `💻 Devs` before question and noun fallbacks.
+- Moved embedded-image organizer routes into configurable plugin settings, with `🍵 Mindsets` as the default Mindset source folder.
+- Added a Daily Dashboard setting for the timeline folder, so renamed vault folders remain readable and writable.
+- Added deletion for logged timeline entries, half-hour edit controls, and wikilink suggestions in the timeline edit window.
 
 ## 0.1.19
 
 - Merged Overview into Review and removed the separate Overview tab; Review date rails now show full weekday names.
 - Made Review section titles open the matching heading in that date's source note.
-- Renamed Jotting to Log and added accessible −/+ controls that move its selected time by 30 minutes.
-
+- Added accessible −/+ controls that move its selected time by 30 minutes.
 - Renamed the Stream tab to Timeline and aligned Review weekday labels to the right of the date rail.
-
 - Removed end-time and duration controls from Log and the timeline. Entries now use one timestamp; existing Markdown ranges are preserved and displayed at their starting time.
-
 - Added live Colors-note resolution for linked-note timeline rules and dots, including list-property choices on both duration and single-time entries.
-
 - Stopped daily task checkbox changes from creating or removing timeline entries; Log is now the only automatic timeline capture.
-
 - Fixed dashboard timeline ordering to show every timestamp, including duration endpoints, newest first after entries are added or edited.
-
 - Restored click navigation on the Tasks and Trackers heading labels in Today and placed the cursor at the destination without selecting the heading text.
-
 - Added a date rail, framed note sections, and monochrome section icons to Review.
-
 - Replaced Stream with a rolling three-day timeline comparison, with one-day navigation, current-day highlighting, and shared timeline rendering and editing; removed the Clips tab.
-
 - Render timeline activity wikilinks as clickable note links without visible brackets, preserving their original Markdown for editing.
 - Reuse already-open Markdown note tabs when clicking or double-clicking in the File Explorer, including when a pinned dashboard is active.
-
 - Filter unrelated fuzzy suggestions when direct title matches exist, ranking matching Jotting and native wikilink suggestions by recent opens and modification time without separate prefix/substring tiers; refine cover size and alignment across native suggestion layouts.
-
 - Fixed Jotting saves when the monthly timeline has missing trailing closing markers; retain existing entries and show specific save errors.
-
 - Converted dashboard actions to icon buttons with tooltips, while keeping text tabs with a highlighted selected state.
-
 - Added timeline dot editing for activity titles and single times, with consistent 24-hour time display and entry.
-
 - Replaced the Jotting live clock with optional backdated single-time entries, half-hour defaults, exact-minute entry, and support for recording activities on earlier dates.
-
 - Added cover thumbnails to dashboard Jotting and native wikilink suggestions, using the configured cover property.
-
 - Reorganized source files into feature-specific modules and renamed the Game Library source folder to Media Library. Preserved existing workspace view IDs, commands, settings, and note behavior.
 
 ## 0.1.18

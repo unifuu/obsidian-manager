@@ -1,42 +1,59 @@
 import { App, TFile } from "obsidian";
 import type { CalendarItem } from "./calendar-timeline";
 import type { NoteActivity } from "./note-timeline";
-import { editTimelineRow, parseTimelineRows } from "./timeline-markdown";
+import { deleteTimelineRow, editTimelineRow, parseTimelineRows } from "./timeline-markdown";
 
 import { updateMonth, monthDayBody, monthlyDays } from "./monthly-timeline";
 
-const folder = "🍵 Mindset/Timelines";
-export const monthlyPath = (day: string) => folder + "/" + day.slice(0, 7).replace("-", "") + ".md";
+export const DEFAULT_TIMELINE_FOLDER = "🍵 Mindsets/Timelines";
+export function normalizeTimelineFolder(value: unknown): string {
+  const folder = typeof value === "string" ? value.trim().replace(/^\/+|\/+$/g, "") : "";
+  return folder && !folder.split(/[\\/]/).includes("..") ? folder : DEFAULT_TIMELINE_FOLDER;
+}
+export const monthlyPath = (day: string, folder: string = DEFAULT_TIMELINE_FOLDER) => normalizeTimelineFolder(folder) + "/" + day.slice(0, 7).replace("-", "") + ".md";
 const legacy = "Timeline archive";
 const dayName = /^(\d{4}-\d{2}-\d{2}) timeline\.md$/;
 
 export class TimelineNotes {
-  constructor(private app: App) {}
+  constructor(private app: App, private getFolder: () => string = () => DEFAULT_TIMELINE_FOLDER) {}
+  monthlyPath(day: string): string { return monthlyPath(day, this.getFolder()); }
+  private get folder(): string { return normalizeTimelineFolder(this.getFolder()); }
   ignores(path: string): boolean {
-    return path.startsWith(folder + "/") || (path.startsWith(legacy + "/") && dayName.test(path.slice(legacy.length + 1)));
+    return path.startsWith(this.folder + "/") || (path.startsWith(legacy + "/") && dayName.test(path.slice(legacy.length + 1)));
   }
   monthForPath(path: string): string | undefined {
-    if (!path.startsWith(folder + "/")) return;
-    const match = path.slice(folder.length + 1).match(/^(\d{4})(\d{2})\.md$/);
+    if (!path.startsWith(this.folder + "/")) return;
+    const match = path.slice(this.folder.length + 1).match(/^(\d{4})(\d{2})\.md$/);
     return match ? match[1] + "-" + match[2] : undefined;
   }
   async hasDay(day: string): Promise<boolean> {
-    const file = this.app.vault.getAbstractFileByPath(monthlyPath(day));
+    const file = this.app.vault.getAbstractFileByPath(this.monthlyPath(day));
     return file instanceof TFile && monthlyDays(await this.app.vault.read(file)).has(day);
   }
   async read(day: string): Promise<NoteActivity[]> {
-    const file = this.app.vault.getAbstractFileByPath(monthlyPath(day));
+    const file = this.app.vault.getAbstractFileByPath(this.monthlyPath(day));
     return file instanceof TFile ? parseTimelineRows(monthDayBody(await this.app.vault.read(file), day), day) : [];
   }
   async edit(day: string, item: NoteActivity, title: string, timing: { time: number }): Promise<void> {
     const vault = this.app.vault;
-    const file = vault.getAbstractFileByPath(monthlyPath(day));
+    const file = vault.getAbstractFileByPath(this.monthlyPath(day));
     if (!(file instanceof TFile)) throw new Error("Timeline note no longer exists.");
     await vault.process(file, source => {
       const range = monthlyDays(source).get(day);
       if (!range) throw new Error("Timeline date no longer exists.");
       const body = source.slice(range.start, range.end);
       return source.slice(0, range.start) + editTimelineRow(body, item, title, timing) + source.slice(range.end);
+    });
+  }
+  async delete(day: string, item: NoteActivity): Promise<void> {
+    const vault = this.app.vault;
+    const file = vault.getAbstractFileByPath(this.monthlyPath(day));
+    if (!(file instanceof TFile)) throw new Error("Timeline note no longer exists.");
+    await vault.process(file, source => {
+      const range = monthlyDays(source).get(day);
+      if (!range) throw new Error("Timeline date no longer exists.");
+      const body = source.slice(range.start, range.end);
+      return source.slice(0, range.start) + deleteTimelineRow(body, item) + source.slice(range.end);
     });
   }
   async undoCheck(path: string, detail?: string): Promise<string | undefined> {
@@ -64,7 +81,7 @@ export class TimelineNotes {
   }
   async save(day: string, activity: NoteActivity[], schedule?: CalendarItem[], imported = ""): Promise<void> {
     const { vault } = this.app;
-    const path = monthlyPath(day);
+    const path = this.monthlyPath(day);
     const archive = vault.getAbstractFileByPath(path);
     const update = (s: string) => updateMonth(s, day, activity, schedule, imported);
     if (archive instanceof TFile) {
@@ -73,7 +90,11 @@ export class TimelineNotes {
     } else {
       const content = update("");
       if (!content) return;
-      for (const dir of ["🍵 Mindset", folder]) if (!vault.getAbstractFileByPath(dir)) await vault.createFolder(dir);
+      let current = "";
+      for (const part of this.folder.split("/")) {
+        current = current ? `${current}/${part}` : part;
+        if (!vault.getAbstractFileByPath(current)) await vault.createFolder(current);
+      }
       await vault.create(path, content);
     }
   }

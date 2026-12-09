@@ -372,7 +372,7 @@ class GameLibraryView extends ItemView {
     }
     body.createSpan({ cls: "manager-library-title", text: game.title, attr: { title: game.title } });
     const info = [game.kind === "game" ? game.platforms.join(" · ") : game.creators.join(" · "), game.released?.slice(0, 4)].filter(Boolean).join(" · ");
-    if (info || game.kind === "game") body.createDiv({ text: info || "Platform not set", cls: "manager-library-muted manager-library-platforms" });
+    if (info || game.kind === "game") body.createDiv({ text: info || "Platform not set", cls: "manager-library-muted manager-library-platforms", attr: { title: info || "Platform not set" } });
     const metadata = body.createDiv({ cls: "manager-library-card-metadata" });
     if (game.kind === "game" && game.playtime !== undefined && game.playtime > 0) {
       const time = metadata.createSpan({ text: formatHours(game.playtime) });

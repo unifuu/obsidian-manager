@@ -27,6 +27,7 @@ import { ProgressTracker } from "./progress/progress";
 import { registerDailyTaskFormatting } from "./daily-notes/daily-tasks";
 import { registerJournalsView } from "./daily-notes/journals-view";
 import { registerTodayView } from "./daily-notes/today-view";
+import { DEFAULT_TIMELINE_FOLDER, normalizeTimelineFolder } from "./timeline/timeline-notes";
 import { PropertyHistoryCleaner } from "./organizer/property-cleanup";
 import {
   DEFAULT_TEXT_NORMALIZATION_RULES,
@@ -42,7 +43,6 @@ import { registerNativeLinkThumbnails } from "./cover-preview/native-link-sugges
 import { CoverPreview } from "./cover-preview/cover-preview";
 import { registerReuseNoteTabs } from "./workspace-navigation/reuse-note-tabs";
 
-const DEFAULT_NOUN_NOTE_TARGET_FOLDER = "🍵 Mindset/Nouns";
 const TEXT_NORMALIZATION_RULES_CONFIG_PATH = "config/text-normalization-rules.json";
 const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Topics"]);
 
@@ -58,6 +58,7 @@ interface RelationMapping {
 
 interface OrganizerRuleDefaults {
   noteRelationMappings: RelationMapping[];
+  embeddedImageFolderMappings: FolderMapping[];
   questionNoteTargetFolder: string;
   nounNoteTargetFolder: string;
 }
@@ -67,6 +68,8 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLi
   imagesSourceFolder: string;
   textNormalizationRules: TextNormalizationRule[];
   folderMappings: FolderMapping[];
+  embeddedImageFolderMappings: FolderMapping[];
+  timelineFolder: string;
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
   nounNoteTargetFolder: string;
@@ -77,10 +80,12 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   imagesSourceFolder: "",
   textNormalizationRules: [...DEFAULT_TEXT_NORMALIZATION_RULES],
   folderMappings: [],
+  embeddedImageFolderMappings: [],
+  timelineFolder: DEFAULT_TIMELINE_FOLDER,
   noteRelationMappings: [
   ],
-  questionNoteTargetFolder: "🍵 Mindset/Questions",
-  nounNoteTargetFolder: DEFAULT_NOUN_NOTE_TARGET_FOLDER,
+  questionNoteTargetFolder: "",
+  nounNoteTargetFolder: "",
   ...DEFAULT_ACTIVITY_SETTINGS,
   ...DEFAULT_METADATA_SETTINGS,
   ...DEFAULT_GAME_LIBRARY_SETTINGS
@@ -95,7 +100,7 @@ export default class ObsidianEvePlugin extends Plugin {
     new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
     registerJournalsView(this);
-    registerTodayView(this, () => this.settings.coverField);
+    registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder);
     registerNativeLinkRanking(this);
     registerNativeLinkThumbnails(this, () => this.settings.coverField);
     registerReuseNoteTabs(this);
@@ -217,7 +222,9 @@ export default class ObsidianEvePlugin extends Plugin {
       ...organizerDefaults,
       ...source,
       textNormalizationRules,
-      folderMappings: Array.isArray(source.folderMappings) ? source.folderMappings : DEFAULT_SETTINGS.folderMappings,
+      folderMappings: this.normalizeFolderMappings(source.folderMappings),
+      embeddedImageFolderMappings: organizerDefaults.embeddedImageFolderMappings,
+      timelineFolder: normalizeTimelineFolder(source.timelineFolder),
       noteRelationMappings: this.normalizeRelationMappings(
         Array.isArray(source.noteRelationMappings) ? source.noteRelationMappings : organizerDefaults.noteRelationMappings
       ),
@@ -249,6 +256,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private async loadOrganizerRuleDefaults(): Promise<OrganizerRuleDefaults> {
     const fallback: OrganizerRuleDefaults = {
       noteRelationMappings: [...DEFAULT_SETTINGS.noteRelationMappings],
+      embeddedImageFolderMappings: [...DEFAULT_SETTINGS.embeddedImageFolderMappings],
       nounNoteTargetFolder: DEFAULT_SETTINGS.nounNoteTargetFolder,
       questionNoteTargetFolder: DEFAULT_SETTINGS.questionNoteTargetFolder
     };
@@ -261,6 +269,9 @@ export default class ObsidianEvePlugin extends Plugin {
           ? parsed.noteRelationMappings.filter((mapping): mapping is RelationMapping =>
             typeof mapping?.property === "string" && typeof mapping?.targetFolder === "string")
           : fallback.noteRelationMappings,
+        embeddedImageFolderMappings: Array.isArray(parsed.embeddedImageFolderMappings)
+          ? this.normalizeFolderMappings(parsed.embeddedImageFolderMappings)
+          : fallback.embeddedImageFolderMappings,
         nounNoteTargetFolder: typeof parsed.nounNoteTargetFolder === "string"
           ? parsed.nounNoteTargetFolder : fallback.nounNoteTargetFolder,
         questionNoteTargetFolder: typeof parsed.questionNoteTargetFolder === "string"
@@ -324,8 +335,37 @@ export default class ObsidianEvePlugin extends Plugin {
       : [...DEFAULT_SETTINGS.noteRelationMappings];
   }
 
+  private normalizeFolderMappings(mappings: unknown): FolderMapping[] {
+    return Array.isArray(mappings)
+      ? mappings.filter((mapping): mapping is FolderMapping =>
+        typeof mapping?.noteFolder === "string" && typeof mapping?.targetFolder === "string")
+      : [];
+  }
+
   async saveSettings(): Promise<void> {
-    await this.saveData(this.settings);
+    const { embeddedImageFolderMappings: _embeddedImageFolderMappings, ...settings } = this.settings;
+    await this.saveData(settings);
+  }
+
+  async saveEmbeddedImageFolderMappings(): Promise<void> {
+    const mappings = this.normalizeFolderMappings(this.settings.embeddedImageFolderMappings);
+    this.settings.embeddedImageFolderMappings = mappings;
+    if (!this.manifest.dir) {
+      await this.saveData(this.settings);
+      return;
+    }
+    const path = normalizePath(`${this.manifest.dir}/config/organizer-rules.json`);
+    try {
+      let config: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = JSON.parse(await this.app.vault.adapter.read(path));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) config = parsed as Record<string, unknown>;
+      } catch { /* Create the config file when it does not exist. */ }
+      await this.app.vault.adapter.write(path, `${JSON.stringify({ ...config, embeddedImageFolderMappings: mappings }, null, 2)}\n`);
+    } catch (error) {
+      console.error("Obsidian Manager could not save embedded image rules:", error);
+      new Notice("Could not save embedded image rules.");
+    }
   }
 
   openActivityForActiveNote(): void {
@@ -376,6 +416,13 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     );
     this.renderOrganizerSettings(organizer);
 
+    const dailyDashboard = this.renderSection(
+      containerEl,
+      "Daily Dashboard",
+      "Configure the Markdown source used by the timeline and dashboard."
+    );
+    this.renderDailyDashboardSettings(dailyDashboard);
+
     const normalization = this.renderSection(
       containerEl,
       "Text normalization",
@@ -416,6 +463,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .setName("Image organization source")
       .setDesc("Only image files stored directly in the vault root are organized. Images already inside folders are skipped.");
 
+    this.renderEmbeddedImageFolderMappings(containerEl);
     this.renderFolderMappings(containerEl);
   }
 
@@ -453,6 +501,16 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       }));
   }
 
+  private renderDailyDashboardSettings(containerEl: HTMLElement): void {
+    new Setting(containerEl)
+      .setName("Timeline folder")
+      .setDesc("Vault-relative folder containing monthly timeline notes named YYYYMM.md.")
+      .addText((text) => text.setPlaceholder(DEFAULT_TIMELINE_FOLDER).setValue(this.plugin.settings.timelineFolder).onChange(async (value) => {
+        this.plugin.settings.timelineFolder = normalizeTimelineFolder(value);
+        await this.plugin.saveSettings();
+      }));
+  }
+
   private renderFolderMappings(containerEl: HTMLElement): void {
     containerEl.createEl("h3", { text: "Cover image rules" });
     containerEl.createEl("p", {
@@ -478,6 +536,38 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .setDesc("Create another note-folder and image-folder mapping.")
       .addButton((button) => button.setButtonText("Add rule").onClick(async () => {
         this.plugin.settings.folderMappings.push({ noteFolder: "", targetFolder: "" }); await this.plugin.saveSettings(); this.display();
+      }));
+  }
+
+  private renderEmbeddedImageFolderMappings(containerEl: HTMLElement): void {
+    containerEl.createEl("h3", { text: "Embedded image rules" });
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Move root-level images embedded in notes from a matching folder. Rules are stored in config/organizer-rules.json."
+    });
+    for (const [index, mapping] of this.plugin.settings.embeddedImageFolderMappings.entries()) {
+      new Setting(containerEl)
+        .setName(`Embedded image rule ${index + 1}`)
+        .setDesc("Match a note folder with its target image folder.")
+        .addText((text) => text.setPlaceholder("Note folder").setValue(mapping.noteFolder).onChange(async (value) => {
+          mapping.noteFolder = value.trim(); await this.plugin.saveEmbeddedImageFolderMappings();
+        }))
+        .addText((text) => text.setPlaceholder("Image target folder").setValue(mapping.targetFolder).onChange(async (value) => {
+          mapping.targetFolder = value.trim(); await this.plugin.saveEmbeddedImageFolderMappings();
+        }))
+        .addExtraButton((button) => button.setIcon("trash").setTooltip("Delete rule").onClick(async () => {
+          this.plugin.settings.embeddedImageFolderMappings.splice(index, 1);
+          await this.plugin.saveEmbeddedImageFolderMappings();
+          this.display();
+        }));
+    }
+    new Setting(containerEl)
+      .setName("Add embedded image rule")
+      .setDesc("Create another note-folder and image-folder mapping.")
+      .addButton((button) => button.setButtonText("Add rule").onClick(async () => {
+        this.plugin.settings.embeddedImageFolderMappings.push({ noteFolder: "", targetFolder: "" });
+        await this.plugin.saveEmbeddedImageFolderMappings();
+        this.display();
       }));
   }
 

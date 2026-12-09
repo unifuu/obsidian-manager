@@ -24,12 +24,14 @@ Run **Organize vault files** from the Command Palette or use the folder ribbon i
 - Remote and `data:` cover URLs are not moved.
 - Existing files in folders are left untouched.
 - Duplicate filenames receive a numeric suffix.
+- Embedded-image folder rules are stored in `config/organizer-rules.json` and can also be edited in **Settings → Organizer → Embedded image rules**.
 
 Root-level Markdown notes are processed in this order:
 
 1. **Properties** - The first matching configured frontmatter reference determines the destination.
-2. **Questions** - Unmatched filenames ending in `?` or `？` move to the configured Question folder.
-3. **Nouns** - Remaining notes move to the configured Noun folder.
+2. **Types** - Unmatched notes with `type: [[💻]]` (or `type: dev`) move to `💻 Devs`.
+3. **Questions** - Unmatched filenames ending in `?` or `？` move to the configured Question folder.
+4. **Nouns** - Remaining notes move to the configured Noun folder.
 
 
 ### Workspace Navigation
@@ -97,6 +99,8 @@ The progress panel shows the title and cover, a percentage bar, a numeric input,
 
 Books can refresh chapter titles from Open Library by ISBN or exact title. Anime episode titles can be refreshed from the configured tracker.
 
+Games without a chapter count or checklist can still open the progress panel, so their status can be suspended. Add `chapters` or a numbered `## Chapters` checklist to record game progress.
+
 ### Daily Notes
 
 Daily Note features are centered around notes marked with `type: [[🗓️]]`.
@@ -135,11 +139,12 @@ The planner:
 
 #### Timeline
 
-The monthly Markdown notes in `🍵 Mindset/Timelines/YYYYMM.md` are the timeline source. Each day's entries are stored under its `## YYYY-MM-DD` heading.
+The monthly Markdown notes in the configured **Settings → Daily Dashboard → Timeline folder** are the timeline source. The default folder is `🍵 Mindsets/Timelines`, and files are named `YYYYMM.md`. Each day's entries are stored under its `## YYYY-MM-DD` heading.
 
 - Dashboard action buttons use icons with descriptive tooltips. View tabs retain text labels and highlight the selected tab with a subtle background and accent color. Date selectors and note links retain their readable labels.
 - If a trailing timeline block has missing closing markers, Log repairs unambiguous incomplete blocks before saving. Existing activities are retained. Save errors include the reason while preserving the draft.
 - Click the timeline dot to edit an activity title or time. Times use 24-hour HH:mm notation in the dashboard and Log. Apple Calendar snapshots remain managed by calendar refresh.
+- Timeline edit windows provide −/+ 30-minute time controls and `[[` note suggestions. Logged entries also provide a delete action; other timeline sources remain read-only.
 - Timeline entries display as compact, single-time activities. Existing Markdown ranges are preserved but shown at their starting time.
 - An entry containing a wikilink uses the first linked note's `color` frontmatter property for a softened blend on its timeline line and dots. It can be a direct CSS color or a list choice resolved through `Colors/<choice>.md`; the color note must have a valid CSS `code` property, such as `code: "#0088FF"`. Quote hex values because unquoted `#` starts a YAML comment. Color changes update the open dashboard immediately. Entries without a valid color keep the default styling.
 - Wikilinks in timeline activity titles are clickable internal links with their brackets hidden. Link aliases and heading or block references are supported; editing retains the original Markdown syntax.
@@ -193,6 +198,8 @@ The library supports:
 - Movies
 
 The All view combines totals, completion statistics, category counts, and searchable media cards. The category views provide status, origin, platform, creator, title, alias, and category-specific sorting and filters.
+
+The compact dashboard-inspired layout uses small cover cards, dense responsive grids, and lightweight category and status tabs so more media is visible at once while retaining the existing card metadata and actions.
 
 | Category | Note type | Card details |
 | --- | --- | --- |

@@ -164,7 +164,9 @@ class ProgressModal extends Modal {
       const item = this.progress > 0 ? this.items[this.progress - 1] : undefined;
       current.setText(item
         ? `${this.progress}. ${item.title}`
-        : `${this.unit === "episodes" ? "Episode" : "Chapter"} ${this.progress} of ${this.total}`);
+        : this.total
+          ? `${this.unit === "episodes" ? "Episode" : "Chapter"} ${this.progress} of ${this.total}`
+          : `No ${this.unit === "episodes" ? "episode" : "chapter"} count configured.`);
     };
     const setProgress = (value: string | number) => {
       this.progress = Math.max(0, Math.min(this.total, Math.round(Number(value) || 0)));
@@ -365,13 +367,7 @@ export class ProgressTracker {
       const configuredTotal = Number(Array.isArray(totalProperty) ? totalProperty[0] : totalProperty);
       const propertyTotal = Number.isFinite(configuredTotal) && configuredTotal > 0 ? Math.floor(configuredTotal) : 0;
       const checklistTotal = Math.max(0, ...items.map((item) => item.number));
-      const total = isAnimeNote(frontmatter) || isBookNote(frontmatter)
-        ? Math.max(propertyTotal, checklistTotal)
-        : items.length;
-      if (!total && !isAnimeNote(frontmatter) && !isBookNote(frontmatter)) {
-        new Notice('Add numbered checkboxes under "## Chapters" to track this game.');
-        return;
-      }
+      const total = Math.max(propertyTotal, checklistTotal);
       const cover = frontmatterText(frontmatter.cover);
       new ProgressModal(
         this.app,
