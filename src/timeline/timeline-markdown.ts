@@ -102,20 +102,39 @@ export function updateTimelineMarkdown(source: string, activity: NoteActivity[],
 /** Parse the editable visible text; the marker supplies source identity only. */
 export function parseTimelineRows(body: string, day: string): NoteActivity[] {
   const result: NoteActivity[] = [];
+  let schedule = false;
   for (const line of body.split(/\r?\n/)) {
+    if (line.trim() === calendarStart) schedule = true;
+    if (line.trim() === calendarEnd) schedule = false;
     const row = line.match(/^\s*[-*+]\s+(All day|\d{2}:\d{2})(?: to (\d{2}:\d{2}))?\s*·\s*(.*?)\s*$/);
     if (!row) continue;
     const marker = row[3].match(/\s*<!-- activity:(\d+):([^:]+):([^: ]*)(?::([^: ]+):(\d+))? -->\s*$/);
     const visible = row[3].replace(/\s*<!-- activity:.*? -->\s*$/, "");
     const label = marker?.[2] === "Logged" && !marker[3] ? null : visible.match(/^(Created|Updated|Renamed|Checked|Completed|Reopened|Logged)\s*·\s*(.*)$/);
-    let path = "";
-    try { if (marker) path = decodeURIComponent(marker[3]); } catch { /* Invalid marker is treated as a manual row. */ }
+    let path = "", originalDetail: string | undefined;
+    try { if (marker) { path = decodeURIComponent(marker[3]); if (marker[4]) originalDetail = decodeURIComponent(marker[4]); } } catch { /* Invalid marker is treated as a manual row. */ }
     const time = new Date(day + "T" + (row[1] === "All day" ? "00:00" : row[1]) + ":00").getTime();
     if (!Number.isFinite(time)) continue;
     const display = label?.[2] ?? visible;
-    result.push({ time, path, kind: label ? (label[1] === "Completed" ? "Checked" : label[1] as NoteActivity["kind"]) : "Logged",
+    const endTime = row[2] ? new Date(day + "T" + row[2] + ":00").getTime() : undefined;
+    result.push({ time, ...(endTime !== undefined && Number.isFinite(endTime) ? { endTime } : {}), path, kind: label ? (label[1] === "Completed" ? "Checked" : label[1] as NoteActivity["kind"]) : "Logged",
       detail: display, display: row[2] ? display + " · " + row[1] + " to " + row[2] : display,
-      allDay: row[1] === "All day", label: label?.[1] === "Completed" ? "Checked" : label?.[1] ?? "" });
+      originalDetail, sourceRow: schedule || row[1] === "All day" ? undefined : line, allDay: row[1] === "All day", label: label?.[1] === "Completed" ? "Checked" : label?.[1] ?? "" });
   }
   return result;
+}
+
+/** Replace exactly one unchanged row, retaining its activity identity and surrounding Markdown. */
+export function editTimelineRow(body: string, item: NoteActivity, title: string, timing: { time: number }): string {
+  title = title.trim();
+  if (!title || !item.sourceRow || /[\r\n]/.test(title)) throw new Error("Enter a single-line activity title.");
+  const lines = body.split(/(\r?\n)/);
+  const matches = lines.map((line, index) => line === item.sourceRow ? index : -1).filter(index => index >= 0);
+  if (matches.length !== 1) throw new Error("Entry changed or is ambiguous. Refresh and try again.");
+  const original = item.sourceRow;
+  const prefix = original.match(/^\s*[-*+]\s+/)?.[0] ?? "- ";
+  const marker = original.match(/\s*<!-- activity:.*? -->\s*$/)?.[0] ?? "";
+  const label = item.label ? item.label + " · " : "";
+  lines[matches[0]] = prefix + clock(timing.time) + " · " + label + title.replace(/<!--/g, "&lt;!--") + marker;
+  return lines.join("");
 }

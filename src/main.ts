@@ -6,9 +6,7 @@ import {
   PluginSettingTab,
   Setting,
   TFile,
-  getFrontMatterInfo,
-  normalizePath,
-  parseYaml
+  normalizePath
 } from "obsidian";
 import {
   ActivityModal,
@@ -18,34 +16,32 @@ import {
   normalizeActivitySettings,
   renderActivityChart,
   yesterdayFrontmatter
-} from "./activity";
+} from "./daily-notes/activity";
 import {
   DEFAULT_METADATA_SETTINGS,
   MetadataFiller,
   MetadataSettings,
   normalizeMetadataSettings
-} from "./metadata";
-import { ProgressTracker } from "./progress";
-import { registerDailyTaskFormatting } from "./daily-tasks";
-import { registerJournalsView } from "./journals-view";
-import { registerTodayView } from "./today-view";
-import { PropertyHistoryCleaner } from "./property-cleanup";
+} from "./metadata/metadata";
+import { ProgressTracker } from "./progress/progress";
+import { registerDailyTaskFormatting } from "./daily-notes/daily-tasks";
+import { registerJournalsView } from "./daily-notes/journals-view";
+import { registerTodayView } from "./daily-notes/today-view";
+import { PropertyHistoryCleaner } from "./organizer/property-cleanup";
 import {
   DEFAULT_TEXT_NORMALIZATION_RULES,
   normalizeFullWidthCharacters,
   normalizeTextNormalizationRules,
   TextNormalizationRule
-} from "./text-normalization";
-import { registerGameLibraryView } from "./game-library/library-view";
-import { DEFAULT_GAME_LIBRARY_SETTINGS, GameLibrarySettings, GameLibrarySync, normalizeGameLibrarySettings, renderGameLibrarySettings } from "./game-library/sync";
-import { planRootNoteMoves } from "./organizer-notes";
-import { isRootLevelVaultPath, isVaultPathInFolder } from "./organizer-images";
+} from "./text-normalization/text-normalization";
+import { registerGameLibraryView } from "./media-library/library-view";
+import { DEFAULT_GAME_LIBRARY_SETTINGS, GameLibrarySettings, GameLibrarySync, normalizeGameLibrarySettings, renderGameLibrarySettings } from "./media-library/sync";
+import { Organizer } from "./organizer/organizer";
+import { registerNativeLinkRanking } from "./cover-preview/native-link-ranking";
+import { registerNativeLinkThumbnails } from "./cover-preview/native-link-suggestions";
+import { CoverPreview } from "./cover-preview/cover-preview";
+import { registerReuseNoteTabs } from "./workspace-navigation/reuse-note-tabs";
 
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
-const SHOW_DELAY_MS = 250;
-const HIDE_DELAY_MS = 120;
-const QUESTION_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Question.md";
-const LEGACY_TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Topic.md";
 const DEFAULT_NOUN_NOTE_TARGET_FOLDER = "🍵 Mindset/Nouns";
 const TEXT_NORMALIZATION_RULES_CONFIG_PATH = "config/text-normalization-rules.json";
 const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Topics"]);
@@ -54,16 +50,6 @@ interface FolderMapping {
   noteFolder: string;
   targetFolder: string;
 }
-
-const EMBEDDED_IMAGE_FOLDER_MAPPINGS: readonly FolderMapping[] = [
-  { noteFolder: "🍵 Mindset", targetFolder: "☁️ Infras/Assets/Mindset" },
-  { noteFolder: "Clips", targetFolder: "☁️ Infras/Assets/Clips" },
-  { noteFolder: "💻 Devs", targetFolder: "☁️ Infras/Assets/Devs" },
-  { noteFolder: "Games", targetFolder: "☁️ Infras/Assets/Games" },
-  { noteFolder: "Animes", targetFolder: "☁️ Infras/Assets/Animes" },
-  { noteFolder: "Journals", targetFolder: "☁️ Infras/Assets/Journals" },
-  { noteFolder: "Books", targetFolder: "☁️ Infras/Assets/Books" }
-];
 
 interface RelationMapping {
   property: string;
@@ -100,43 +86,26 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   ...DEFAULT_GAME_LIBRARY_SETTINGS
 };
 
-function isImageFile(file: TFile | null): file is TFile {
-  return file !== null && IMAGE_EXTENSIONS.has(file.extension.toLowerCase());
-}
-
-function extractLinkPath(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  let path = value.trim().replace(/^!/, "");
-  const wikiLink = path.match(/^\[\[(.+?)\]\]$/);
-  if (wikiLink) path = wikiLink[1];
-  if (path.includes("|")) path = path.split("|", 1)[0];
-  const markdownLink = path.match(/^!?\[.*?\]\((.+?)\)$/);
-  if (markdownLink) path = markdownLink[1];
-  return path.trim() || null;
-}
-
 export default class ObsidianEvePlugin extends Plugin {
   settings: ObsidianEveSettings = DEFAULT_SETTINGS;
-  private preview: HTMLDivElement | null = null;
-  private showTimer: number | null = null;
-  private hideTimer: number | null = null;
-  private activeLink: HTMLElement | null = null;
-  private previewGeneration = 0;
   private progressTracker!: ProgressTracker;
 
   async onload(): Promise<void> {
     await this.loadSettings();
-    this.installHoverPreview();
+    new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
     registerJournalsView(this);
-    registerTodayView(this, () => this.settings);
+    registerTodayView(this, () => this.settings.coverField);
+    registerNativeLinkRanking(this);
+    registerNativeLinkThumbnails(this, () => this.settings.coverField);
+    registerReuseNoteTabs(this);
 
     this.addCommand({
       id: "organize-vault-files",
       name: "Organize vault files",
-      callback: () => void this.organizeFiles()
+      callback: () => void new Organizer(this.app, this.settings).organizeFiles()
     });
-    this.addRibbonIcon("folder-cog", "Organize vault files", () => void this.organizeFiles());
+    this.addRibbonIcon("folder-cog", "Organize vault files", () => void new Organizer(this.app, this.settings).organizeFiles());
     this.addRibbonIcon("languages", "Convert full-width characters to ASCII", () => this.convertFullWidthCharacters());
     this.addCommand({
       id: "convert-full-width-characters",
@@ -387,258 +356,7 @@ export default class ObsidianEvePlugin extends Plugin {
     new ActivityModal(this.app, file, this.settings.coverField).open();
   }
 
-  private installHoverPreview(): void {
-    this.preview = document.body.createDiv({ cls: "obsidian-eve-hover-preview" });
-    this.preview.setAttribute("role", "tooltip");
-    this.preview.style.display = "none";
 
-    // Navigation can replace the hovered editor element before its pointer-out
-    // event is delivered, so dismiss the preview at both navigation boundaries.
-    this.registerEvent(this.app.workspace.on("file-open", () => this.hidePreview()));
-    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.hidePreview()));
-
-    this.registerDomEvent(document, "pointerover", (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const link = target.closest<HTMLElement>("a.internal-link, .cm-hmd-internal-link");
-      if (!link || link === this.activeLink) return;
-      this.clearHideTimer();
-      this.activeLink = link;
-      this.schedulePreview(link);
-    });
-
-    this.registerDomEvent(document, "pointerout", (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const link = target.closest<HTMLElement>("a.internal-link, .cm-hmd-internal-link");
-      if (!link || link !== this.activeLink) return;
-      this.scheduleHide();
-    });
-
-    this.registerDomEvent(document, "pointerdown", () => this.hidePreview());
-    this.registerDomEvent(document, "click", (event: MouseEvent) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest("a.internal-link, .cm-hmd-internal-link")) {
-        this.hidePreview();
-      }
-    }, { capture: true });
-    this.register(() => this.preview?.remove());
-  }
-
-  private schedulePreview(link: HTMLElement): void {
-    this.clearShowTimer();
-    const generation = this.previewGeneration;
-    this.showTimer = window.setTimeout(() => {
-      const preview = this.preview;
-      if (!preview || !this.isCurrentPreview(link, generation)) return;
-      const target = link.getAttribute("data-href") ?? link.textContent?.trim();
-      const note = target ? this.resolveNote(target) : null;
-      const cover = note ? this.coverUrl(note) : null;
-      if (!note || !cover) return this.hidePreview();
-      const noteName = note.basename;
-
-      preview.empty();
-      const image = preview.createEl("img", { attr: { src: cover, alt: `Cover for ${noteName}` } });
-      image.addEventListener("error", () => {
-        if (this.isCurrentPreview(link, generation)) this.hidePreview();
-      }, { once: true });
-      image.addEventListener("load", () => {
-        if (!this.isCurrentPreview(link, generation)) return;
-        if (!this.positionPreview(link)) return this.hidePreview();
-        preview.style.display = "block";
-      }, { once: true });
-      preview.style.display = "none";
-    }, SHOW_DELAY_MS);
-  }
-
-  private resolveNote(linkPath: string, sourcePath = ""): TFile | null {
-    const activePath = sourcePath || this.app.workspace.getActiveViewOfType(MarkdownView)?.file?.path || "";
-    const file = this.app.metadataCache.getFirstLinkpathDest(linkPath, activePath)
-      ?? this.app.metadataCache.getFirstLinkpathDest(linkPath, "");
-    return file instanceof TFile && file.extension === "md" ? file : null;
-  }
-
-  private coverUrl(note: TFile): string | null {
-    const rawCover = this.app.metadataCache.getFileCache(note)?.frontmatter?.[this.settings.coverField];
-    const coverPath = extractLinkPath(rawCover);
-    if (!coverPath) return null;
-    if (/^(https?:|data:)/i.test(coverPath)) return coverPath;
-    const file = this.app.metadataCache.getFirstLinkpathDest(coverPath, note.path);
-    return file instanceof TFile ? this.app.vault.getResourcePath(file) : null;
-  }
-
-  private isCurrentPreview(link: HTMLElement, generation: number): boolean {
-    return this.previewGeneration === generation
-      && this.activeLink === link
-      && this.preview !== null
-      && link.isConnected;
-  }
-
-  private positionPreview(link: HTMLElement): boolean {
-    if (!this.preview || !link.isConnected || !link.getClientRects().length) return false;
-    const rect = link.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
-    const width = 220;
-    const gap = 12;
-    const left = rect.right + gap + width <= window.innerWidth - 8
-      ? rect.right + gap
-      : Math.max(8, rect.left - width - gap);
-    const top = Math.max(8, Math.min(rect.top, window.innerHeight - 328));
-    this.preview.setCssProps({ left: `${left}px`, top: `${top}px` });
-    return true;
-  }
-
-  private scheduleHide(): void {
-    this.clearHideTimer();
-    this.hideTimer = window.setTimeout(() => this.hidePreview(), HIDE_DELAY_MS);
-  }
-
-  private hidePreview(): void {
-    this.previewGeneration += 1;
-    this.clearShowTimer();
-    this.clearHideTimer();
-    this.activeLink = null;
-    if (this.preview) {
-      this.preview.style.display = "none";
-      this.preview.empty();
-      this.preview.style.removeProperty("left");
-      this.preview.style.removeProperty("top");
-    }
-  }
-
-  private clearShowTimer(): void {
-    if (this.showTimer !== null) window.clearTimeout(this.showTimer);
-    this.showTimer = null;
-  }
-
-  private clearHideTimer(): void {
-    if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
-    this.hideTimer = null;
-  }
-
-  async organizeFiles(): Promise<void> {
-    const markdownFiles = this.app.vault.getMarkdownFiles();
-    const moves: string[] = [];
-    const errors: string[] = [];
-    await this.organizeRootNotes(markdownFiles, moves, errors);
-    await this.organizeEmbeddedImages(markdownFiles, moves, errors);
-    await this.organizeCoverImages(markdownFiles, moves, errors);
-
-    const detail = moves.length ? `\n${moves.map((move) => `• ${move}`).join("\n")}` : "";
-    new Notice(`Obsidian Manager moved ${moves.length} file(s).${detail}`, 8000);
-    if (errors.length) console.error("Obsidian Manager organization errors:", errors);
-  }
-
-  private async organizeRootNotes(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    const plan = planRootNoteMoves(
-      files.filter((file) => isRootLevelVaultPath(file.path)),
-      this.settings,
-      (property, note) => files.some((source) => {
-        if (source === note) return false;
-        const value = this.app.metadataCache.getFileCache(source)?.frontmatter?.[property];
-        return (Array.isArray(value) ? value : [value]).some((item) => {
-          const path = extractLinkPath(item);
-          return path !== null && this.resolveNote(path, source.path) === note;
-        });
-      })
-    );
-    for (const { note, category, targetFolder } of plan) {
-      if (!targetFolder) continue;
-      await this.moveFile(note, targetFolder, moves, errors);
-      if (category === "question" && !isRootLevelVaultPath(note.path)) {
-        await this.insertQuestionTemplate(note, errors);
-      }
-    }
-  }
-
-  private async insertQuestionTemplate(file: TFile, errors: string[]): Promise<void> {
-    try {
-      const template = this.app.vault.getAbstractFileByPath(QUESTION_NOTE_TEMPLATE_PATH)
-        ?? this.app.vault.getAbstractFileByPath(LEGACY_TOPIC_NOTE_TEMPLATE_PATH);
-      if (!(template instanceof TFile)) {
-        errors.push(`${file.path}: question template ${QUESTION_NOTE_TEMPLATE_PATH} was not found.`);
-        return;
-      }
-      const templateContent = await this.app.vault.read(template);
-      const templateInfo = getFrontMatterInfo(templateContent);
-      if (templateInfo.exists) {
-        const templateFrontmatter = parseYaml(templateInfo.frontmatter);
-        if (templateFrontmatter && typeof templateFrontmatter === "object" && !Array.isArray(templateFrontmatter)) {
-          await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
-            for (const [key, value] of Object.entries(templateFrontmatter)) {
-              if (frontmatter[key] === undefined) frontmatter[key] = value;
-            }
-          });
-        }
-      }
-      const templateBody = templateContent.slice(templateInfo.contentStart).trim();
-      if (!templateBody) return;
-      await this.app.vault.process(file, (content) => {
-        const separator = content.trim() ? "\n\n" : "";
-        return `${content.replace(/\s*$/, "")}${separator}${templateBody}\n`;
-      });
-    } catch (error) {
-      errors.push(`${file.path}: could not insert question template: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  private async organizeEmbeddedImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    for (const mapping of EMBEDDED_IMAGE_FOLDER_MAPPINGS) {
-      const images = new Set<TFile>();
-      for (const note of files.filter((file) => isVaultPathInFolder(file.path, mapping.noteFolder))) {
-        for (const embed of this.app.metadataCache.getFileCache(note)?.embeds ?? []) {
-          const image = this.app.metadataCache.getFirstLinkpathDest(embed.link, note.path);
-          if (isImageFile(image) && isRootLevelVaultPath(image.path)) images.add(image);
-        }
-      }
-      for (const image of images) await this.moveFile(image, mapping.targetFolder, moves, errors);
-    }
-  }
-
-  private async organizeCoverImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    for (const note of files) {
-      const mapping = this.settings.folderMappings.find((item) =>
-        !item.noteFolder || note.path.startsWith(`${item.noteFolder.replace(/\/$/, "")}/`));
-      if (!mapping?.targetFolder) continue;
-      const coverPath = extractLinkPath(this.app.metadataCache.getFileCache(note)?.frontmatter?.[this.settings.coverField]);
-      if (!coverPath || /^(https?:|data:)/i.test(coverPath)) continue;
-      const cover = this.app.metadataCache.getFirstLinkpathDest(coverPath, note.path);
-      if (!(cover instanceof TFile) || !isImageFile(cover)) continue;
-      if (!isRootLevelVaultPath(cover.path)) continue;
-      await this.moveFile(cover, mapping.targetFolder, moves, errors);
-    }
-  }
-
-  private async moveFile(file: TFile, targetFolder: string, moves: string[], errors: string[]): Promise<void> {
-    try {
-      await this.ensureFolder(targetFolder);
-      const targetPath = this.nonCollidingPath(targetFolder, file.name);
-      if (targetPath === file.path) return;
-      await this.app.fileManager.renameFile(file, targetPath);
-      moves.push(`${file.name} → ${targetPath}`);
-    } catch (error) {
-      errors.push(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  private async ensureFolder(path: string): Promise<void> {
-    let current = "";
-    for (const part of normalizePath(path).split("/").filter(Boolean)) {
-      current = current ? `${current}/${part}` : part;
-      if (!this.app.vault.getAbstractFileByPath(current)) await this.app.vault.createFolder(current).catch(() => undefined);
-    }
-  }
-
-  private nonCollidingPath(folder: string, name: string): string {
-    const extensionIndex = name.lastIndexOf(".");
-    const base = extensionIndex === -1 ? name : name.slice(0, extensionIndex);
-    const extension = extensionIndex === -1 ? "" : name.slice(extensionIndex);
-    let candidate = normalizePath(`${folder}/${name}`);
-    for (let index = 1; this.app.vault.getAbstractFileByPath(candidate); index++) {
-      candidate = normalizePath(`${folder}/${base}-${index}${extension}`);
-    }
-    return candidate;
-  }
 }
 
 class ObsidianEveSettingTab extends PluginSettingTab {

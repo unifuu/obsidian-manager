@@ -1,5 +1,5 @@
 import { addIcon, App, Modal, Notice, Plugin, requestUrl, setIcon, TFile } from "obsidian";
-import { isMediaNote } from "./game-library/matching";
+import { isMediaNote } from "../media-library/matching";
 import { Chapter, chaptersFromTableOfContents, syncChapterChecklist } from "./book-chapters";
 
 const PROGRESS_ICON_ID = "obsidian-eve-progress-checklist";

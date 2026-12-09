@@ -5,7 +5,7 @@
 - Keep support for Obsidian desktop and mobile unless a change explicitly requires otherwise.
 - Treat Markdown notes as the source of truth. Preserve unknown frontmatter and note-body text when updating a field.
 - Treat `type: [[📚]]` as a general book note type, including literature, novels, nonfiction, and technical books.
-- Keep features modular. `src/main.ts` coordinates lifecycle registration; feature behavior belongs in focused modules.
+- Keep features modular. `src/main.ts` coordinates lifecycle registration; feature behavior belongs in focused modules. Place feature source files in dedicated directories under `src/`, not alongside the entry point. Preserve persisted command IDs, view IDs, and settings keys during source-only refactors.
 - Run `npm run build` after code, dependency, or build-configuration changes. Report any check that cannot run.
 
 ## Documentation and versioning

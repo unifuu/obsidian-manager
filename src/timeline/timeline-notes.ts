@@ -1,7 +1,7 @@
 import { App, TFile } from "obsidian";
 import type { CalendarItem } from "./calendar-timeline";
 import type { NoteActivity } from "./note-timeline";
-import { parseTimelineRows } from "./timeline-markdown";
+import { editTimelineRow, parseTimelineRows } from "./timeline-markdown";
 
 import { updateMonth, monthDayBody, monthlyDays } from "./monthly-timeline";
 
@@ -28,6 +28,17 @@ export class TimelineNotes {
     const file = this.app.vault.getAbstractFileByPath(monthlyPath(day));
     return file instanceof TFile ? parseTimelineRows(monthDayBody(await this.app.vault.read(file), day), day) : [];
   }
+  async edit(day: string, item: NoteActivity, title: string, timing: { time: number }): Promise<void> {
+    const vault = this.app.vault;
+    const file = vault.getAbstractFileByPath(monthlyPath(day));
+    if (!(file instanceof TFile)) throw new Error("Timeline note no longer exists.");
+    await vault.process(file, source => {
+      const range = monthlyDays(source).get(day);
+      if (!range) throw new Error("Timeline date no longer exists.");
+      const body = source.slice(range.start, range.end);
+      return source.slice(0, range.start) + editTimelineRow(body, item, title, timing) + source.slice(range.end);
+    });
+  }
   async undoCheck(path: string, detail?: string): Promise<string | undefined> {
     if (!detail) return;
     const { vault } = this.app;
@@ -40,7 +51,7 @@ export class TimelineNotes {
           const lines = source.slice(range.start, range.end).match(/[^\n]*\n|[^\n]+$/g) ?? [];
           for (let i = lines.length - 1; i >= 0; i--) {
             const item = parseTimelineRows(lines[i], day)[0];
-            if (item?.kind !== "Checked" || item.detail !== detail || (item.path && item.path !== path)) continue;
+            if (item?.kind !== "Checked" || (item.originalDetail ?? item.detail) !== detail || (item.path && item.path !== path)) continue;
             lines.splice(i, 1);
             removed = day;
             return source.slice(0, range.start) + lines.join("") + source.slice(range.end);

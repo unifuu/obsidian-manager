@@ -1,6 +1,8 @@
+import { rankLinkCandidates } from "../cover-preview/link-ranking";
+import { addCoverThumbnail, noteCoverUrl } from "../cover-preview/cover-thumbnail";
 import { App, Component, prepareFuzzySearch, TFile } from "obsidian";
 
-export function attachJottingLinks(app: App, scope: Component, input: HTMLTextAreaElement, container: HTMLElement, sourcePath: string): () => void {
+export function attachJottingLinks(app: App, scope: Component, input: HTMLTextAreaElement, container: HTMLElement, sourcePath: string, getCoverField: () => string): () => void {
   const popup = container.createDiv({ cls: "manager-jotting-suggestions", attr: { role: "listbox", "aria-label": "Note suggestions" } });
   popup.hide();
   let matches: TFile[] = [];
@@ -52,24 +54,16 @@ export function attachJottingLinks(app: App, scope: Component, input: HTMLTextAr
     token = next;
     const query = token.query.trim();
     const files = app.vault.getMarkdownFiles();
-    if (query) {
-      const search = prepareFuzzySearch(query);
-      matches = files.flatMap(file => {
-        const name = search(file.basename);
-        const path = search(file.path);
-        if (!name && !path) return [];
-        return [{ file, score: Math.max(name ? name.score + 1 : -Infinity, path?.score ?? -Infinity) }];
-      }).sort((a, b) => b.score - a.score || a.file.basename.localeCompare(b.file.basename)).slice(0, 12).map(item => item.file);
-    } else {
-      matches = [...files].sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, 12);
-    }
+    matches = rankLinkCandidates(files, query, query ? prepareFuzzySearch(query) : () => null, 12, app.workspace.getLastOpenFiles());
     selected = 0;
     popup.empty();
     for (const [index, file] of matches.entries()) {
       const option = popup.createDiv({ cls: "manager-jotting-suggestion", attr: { role: "option", "aria-selected": String(index === selected) } });
       option.toggleClass("is-selected", index === selected);
-      option.createDiv({ text: file.basename });
-      if (file.parent?.path && file.parent.path !== "/") option.createDiv({ cls: "manager-jotting-suggestion-path", text: file.parent.path });
+      addCoverThumbnail(option, noteCoverUrl(app, file, getCoverField()));
+      const label = option.createDiv({ cls: "manager-link-suggestion-label" });
+      label.createDiv({ text: file.basename });
+      if (file.parent?.path && file.parent.path !== "/") label.createDiv({ cls: "manager-jotting-suggestion-path", text: file.parent.path });
       option.onmousedown = event => event.preventDefault();
       option.onclick = () => choose(file);
     }

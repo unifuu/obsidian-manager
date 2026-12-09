@@ -84,7 +84,7 @@ export function taskLines(body: string, offset: number) {
       if (!fence) fence = marker[1];
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
     } else if (!fence) {
-      const match = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+\[)([^\]\r\n])(\]\s+)([^\r\n]*?)[ \t]*(?:\r?\n)?$/);
+      const match = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+\[)([^\]\r\n])(\](?:[ \t]+|(?=\r?$)))([^\r\n]*?)[ \t]*(?:\r?\n)?$/);
       if (match) tasks.push({ status: match[2], statusOffset: offset + match[1].length,
         text: match[4], textOffset: offset + match[1].length + match[2].length + match[3].length });
     }

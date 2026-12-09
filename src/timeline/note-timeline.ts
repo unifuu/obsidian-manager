@@ -1,12 +1,13 @@
 import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
-import { localDay } from "./today-model";
+import { localDay } from "../daily-notes/today-model";
 
+import { JottingTime, resolveJottingTime } from "./jotting-time";
 import { TimelineNotes } from "./timeline-notes";
 import type { CalendarItem } from "./calendar-timeline";
 
-import { changes, snapshot, Snapshot } from "./timeline-changes";
+import { snapshot, Snapshot } from "./timeline-changes";
 
-export interface NoteActivity { time: number; path: string; kind: "Created" | "Updated" | "Renamed" | "Checked" | "Reopened" | "Logged"; detail?: string; sequence?: number; display?: string; allDay?: boolean; label?: string; }
+export interface NoteActivity { time: number; endTime?: number; path: string; kind: "Created" | "Updated" | "Renamed" | "Checked" | "Reopened" | "Logged"; detail?: string; sequence?: number; display?: string; allDay?: boolean; label?: string; sourceRow?: string; originalDetail?: string; }
 
 export class NoteTimeline {
   private readonly listeners = new Set<(day: string) => void>();
@@ -36,25 +37,6 @@ export class NoteTimeline {
         }
       }).catch(() => { new Notice("Could not migrate all timeline logs. Existing logs are preserved for retry on reload."); });
       const snapshots = this.snapshots;
-      const capture = (file: TFile, kind: "Checked" | "Reopened", detail: string, sequence?: number) => {
-        if (file.extension.toLowerCase() !== "md" || this.markdown.ignores(file.path)) return;
-        const time = Date.now();
-        const path = file.path;
-        const day = localDay(new Date(time));
-        const event: NoteActivity = { time, path, kind, detail, sequence };
-        this.pending = this.pending.then(async () => {
-          if (kind === "Reopened") {
-            const removedDay = await this.markdown.undoCheck(path, detail);
-            if (removedDay) this.listeners.forEach(notify => notify(removedDay));
-            return;
-          }
-          await this.markdown.save(day, [event]);
-          this.listeners.forEach(notify => notify(day));
-        }).catch(() => {
-          if (!this.warned) new Notice("Manager could not save note activity to the timeline.");
-          this.warned = true;
-        });
-      };
       const prime = async (file: TFile) => {
         const path = file.path;
         if (snapshots.has(path) || this.markdown.ignores(path)) return;
@@ -69,7 +51,7 @@ export class NoteTimeline {
         const previous = snapshots.get(file.path);
         const current = snapshot(content);
         snapshots.set(file.path, current);
-        if (previous) changes(previous, current).forEach((change, index) => capture(file, change.kind, change.detail, index));
+        // Task checkbox changes intentionally do not create timeline entries.
       };
       this.finishEdit = finish;
       const editingView = () => {
@@ -167,11 +149,19 @@ export class NoteTimeline {
     }
     await this.pending;
   }
-  jot(text: string): Promise<void> {
-    const time = Date.now();
-    const day = localDay(new Date(time));
-    const event: NoteActivity = { time, path: "", kind: "Logged", detail: text };
+  async jot(text: string, selection?: JottingTime): Promise<void> {
+    const timing = selection ? resolveJottingTime(selection) : { time: Date.now() };
+    const day = selection?.day ?? localDay(new Date(timing.time));
+    const event: NoteActivity = { ...timing, path: "", kind: "Logged", detail: text, sequence: selection ? Date.now() : undefined };
     const write = this.pending.then(() => this.markdown.save(day, [event])).then(() => {
+      this.listeners.forEach(notify => notify(day));
+    });
+    this.pending = write.catch(() => {});
+    return write;
+  }
+  editEntry(day: string, item: NoteActivity, title: string, selection: JottingTime): Promise<void> {
+    const timing = resolveJottingTime(selection);
+    const write = this.pending.then(() => this.markdown.edit(day, item, title, timing)).then(() => {
       this.listeners.forEach(notify => notify(day));
     });
     this.pending = write.catch(() => {});

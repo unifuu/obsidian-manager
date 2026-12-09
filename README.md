@@ -32,7 +32,13 @@ Root-level Markdown notes are processed in this order:
 3. **Nouns** - Remaining notes move to the configured Noun folder.
 
 
+### Workspace Navigation
+
+Click or double-click a Markdown note in the File Explorer to focus its existing tab if it is already open, even when the current tab is pinned. Unopened notes follow Obsidian’s normal behavior. Modifier clicks (such as Cmd/Ctrl-click to open another tab) and other sidebar actions retain their native behavior. Existing duplicate tabs are not closed.
+
 ### Cover Preview
+
+Typing `[[` in the Markdown editor or dashboard Log shows compact cover thumbnails beside matching notes when a cover is available. The title and folder location are stacked in a text column beside the vertically centered cover, including in native suggestion layouts. Suggestions without covers remain text-only, and normal selection and keyboard navigation are preserved. Log and supported native wikilink suggestions show case-insensitive contiguous title matches (including native aliases) when available. If none exist, literal path matches are used, then fuzzy matches as a fallback. All results within the selected set use the same recency order: recently opened notes first in Obsidian’s history order, then other notes by modification time, newest first. All direct title matches have equal relevance regardless of where the query appears in the title. With no query, the same recency order applies to all notes. Native ignored-file downranking is preserved. Native aliases, heading and block navigation remain intact; unfamiliar native suggestion implementations fall back to Obsidian’s default ranking.
 
 Hover an internal link in Reading view or Live Preview to preview the linked note's cover.
 
@@ -100,21 +106,20 @@ Daily Note features are centered around notes marked with `type: [[🗓️]]`.
 Use **Open Today dashboard** or the calendar-check ribbon icon to open the focused daily view.
 
 - Browse dates with a compact weekly calendar strip and return to today.
-- **Jotting** captures a quick note directly in today's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
-- Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. The input has a live minutes-and-seconds clock.
-- **Tasks** displays open tasks on the left and checked tasks on the right, with a subtle center divider, compact rows, and completion counts. Check or uncheck tasks directly; the dashboard saves the checkbox to the daily note, updates the timeline, and moves the task between columns without reloading the view.
+- **Log** captures a quick note directly in the selected date's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
+- Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. Use the clock icon to record an earlier activity at one time. The default is the most recent completed half-hour (for example, at 14:34 it is 14:30). Use the −/+ controls to move the selected time by 30 minutes, choose a half-hour suggestion, or enter exact minutes. Select an earlier date to add an entry to that day.
+- **Timeline** orders entries by their timestamp, newest first. It immediately reorders after a new entry or an edited timestamp.
+- **Tasks** displays open tasks on the left and checked tasks on the right, with a subtle center divider, compact rows, and completion counts. Check or uncheck tasks directly; the dashboard saves the checkbox to the daily note and moves the task between columns without reloading the view.
 - **Trackers** renders the selected note's tracker section in a matching frame. Its checkboxes are read-only.
-- Click the Tasks or Trackers heading to open the corresponding Markdown section in the selected daily note. Add or edit tasks in the source note or use the Daily Note Planner.
+- Click the label or icon in the Tasks or Trackers heading to open the corresponding Markdown section in the selected daily note with a collapsed cursor in editing mode. Add or edit tasks in the source note or use the Daily Note Planner.
 
-The dashboard also provides five tabs:
+The dashboard provides four tabs:
 
-- **Today** - Jotting, interactive tasks, trackers, and timeline.
-- **Stream** - Timestamped entries from daily note bodies, grouped by date, newest dates first.
-- **Review** - Historical note bodies without frontmatter.
-- **Clips** - HTTP(S) links, `#clip` lines, and content under Clips, Links, or Interesting Information headings.
-- **Overview** - Daily task, tracker, timestamped-entry, clip, and configured activity totals.
+- **Today** - Log, interactive tasks, trackers, and timeline.
+- **Timeline** - Three consecutive days of saved timeline activities, with yesterday, today, and tomorrow shown initially. Use the arrows to shift the comparison by one day; the actual current day is highlighted whenever visible. Clickable links and dot editing work as in Today. On narrow screens, scroll horizontally to compare all three columns.
+- **Review** - Historical daily notes on a date rail, with framed sections, full weekday names, and monochrome dashboard heading icons. Click a section title, such as Tasks or Trackers, to open that date's source note at the matching heading.
 
-Historical tabs load ten notes at a time and remain read-only.
+Review loads ten notes at a time and remains read-only. Timeline reads saved activities and calendar snapshots without automatically fetching or saving new calendar events.
 
 #### Task Planner
 
@@ -128,15 +133,18 @@ The planner:
 - Sorts planned items by media type: games, books, anime, movies.
 - Appends tasks to `## 📋 Tasks`.
 
-The Overview tab can summarize configured activity properties already recorded in daily notes.
-
 #### Timeline
 
 The monthly Markdown notes in `🍵 Mindset/Timelines/YYYYMM.md` are the timeline source. Each day's entries are stored under its `## YYYY-MM-DD` heading.
 
-- Jotting saves a timestamped entry in the monthly note. The text and wikilinks are retained.
-- Automatic logging records only checkbox transitions within the `## 📋 Tasks` section. Checking an existing task creates a `Checked` entry; unchecking removes its latest matching entry. Adding or deleting tasks, editing trackers, and other note operations do not generate activity logs.
-- Changes made in the note editor are recorded when leaving the note, switching to Reading view, or invoking **Finish editing and update timeline**. Dashboard checkbox changes are recorded when saved.
+- Dashboard action buttons use icons with descriptive tooltips. View tabs retain text labels and highlight the selected tab with a subtle background and accent color. Date selectors and note links retain their readable labels.
+- If a trailing timeline block has missing closing markers, Log repairs unambiguous incomplete blocks before saving. Existing activities are retained. Save errors include the reason while preserving the draft.
+- Click the timeline dot to edit an activity title or time. Times use 24-hour HH:mm notation in the dashboard and Log. Apple Calendar snapshots remain managed by calendar refresh.
+- Timeline entries display as compact, single-time activities. Existing Markdown ranges are preserved but shown at their starting time.
+- An entry containing a wikilink uses the first linked note's `color` frontmatter property for a softened blend on its timeline line and dots. It can be a direct CSS color or a list choice resolved through `Colors/<choice>.md`; the color note must have a valid CSS `code` property, such as `code: "#0088FF"`. Quote hex values because unquoted `#` starts a YAML comment. Color changes update the open dashboard immediately. Entries without a valid color keep the default styling.
+- Wikilinks in timeline activity titles are clickable internal links with their brackets hidden. Link aliases and heading or block references are supported; editing retains the original Markdown syntax.
+- Log saves a timestamped entry in the monthly note. Backdated entries are stored as `13:00 · Example activity` under the selected date. The text and wikilinks are retained.
+- Task checkbox changes do not create, remove, or alter timeline entries. Log is currently the only automatic timeline capture rule.
 - Manual additions, edits, or deletions of timestamped Markdown entries refresh the dashboard automatically.
 - Legacy JSONL data is imported for dates missing from Markdown and retired with a `.migrated` suffix. Existing Markdown dates take precedence. New JSONL files are not created.
 - Timeline entries remain available as ordinary Markdown after plugin removal.
@@ -257,6 +265,25 @@ The installed plugin folder requires:
 - `Manager Calendar.app` for Apple Calendar integration on macOS
 
 ## Development
+
+### Source structure
+
+Feature code lives in dedicated folders under `src/`. The entry point `src/main.ts` coordinates plugin lifecycle, settings, and registration.
+
+| Module | Responsibility |
+| --- | --- |
+| `cover-preview/` | Internal-link cover hover previews |
+| `daily-notes/` | Daily dashboard, journal feed, history, activity and task formatting |
+| `timeline/` | Markdown timeline storage, Log, and Apple Calendar integration |
+| `media-library/` | Media browsing, filtering, showcase, and PlayStation sync |
+| `metadata/` | Media metadata providers, matching, origins, and title normalization |
+| `progress/` | Chapter and episode checklist progress |
+| `organizer/` | File and note organization, property history cleanup |
+| `text-normalization/` | Text conversion rules |
+| `shared/` | Common note-link parsing and resolution |
+
+The former `game-library/` source folder is now `media-library/`. Existing command IDs, workspace view IDs, and saved settings remain compatible.
+
 
 Install dependencies:
 

@@ -1,23 +1,28 @@
 import { attachJottingLinks } from "./jotting-links";
-import { monthlyPath } from "./timeline-notes";
-import { renderDailyTimeline } from "./daily-timeline";
-import { NoteTimeline } from "./note-timeline";
-import { AppleSchedule } from "./calendar-timeline";
-import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
-import { ActivitySettings, isDailyNote } from "./activity";
-import { HistoryTab, renderJournalHistory } from "./journal-history-view";
+import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
+import { monthlyPath } from "../timeline/timeline-notes";
+import { renderDailyTimeline } from "../timeline/daily-timeline";
+import { NoteTimeline } from "../timeline/note-timeline";
+import { AppleSchedule } from "../timeline/calendar-timeline";
+import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
+import { isDailyNote } from "./activity";
+import { renderJournalReview } from "./journal-history-view";
+import { renderTimelineStream, shiftStreamDay } from "./stream-view";
 import { findSections, isoWeek, localDay, taskLines } from "./today-model";
 
 const VIEW_TYPE = "manager-today";
+let nextTimeOptionsId = 0;
 
 class TodayView extends ItemView {
   private renderScope?: Component;
   private generation = 0;
   private draft = "";
+  private draftTiming?: { day: string; start: string };
   private sending = false;
   private selectedDay?: Date;
-  private tab: "Today" | HistoryTab = "Today";
-  constructor(leaf: WorkspaceLeaf, private getActivitySettings: () => ActivitySettings, private notes: NoteTimeline, private calendar: AppleSchedule) { super(leaf); }
+  private streamDay?: Date;
+  private tab: "Today" | "Stream" | "Review" = "Today";
+  constructor(leaf: WorkspaceLeaf, private notes: NoteTimeline, private calendar: AppleSchedule, private getCoverField: () => string) { super(leaf); }
   getViewType(): string { return VIEW_TYPE; }
   getDisplayText(): string { return "Today"; }
   getIcon(): string { return "calendar-check"; }
@@ -35,9 +40,9 @@ class TodayView extends ItemView {
     const scope = this.renderScope = this.addChild(new Component());
     this.contentEl.empty();
     this.contentEl.addClass("manager-today-view");
-    const root = this.contentEl.createDiv({ cls: "manager-today-page" });
+    const root = this.contentEl.createDiv({ cls: "manager-today-page" + (this.tab === "Stream" ? " manager-stream-page" : "") });
     const now = new Date();
-    const selected = this.selectedDay ?? now;
+    const selected = (this.tab === "Stream" ? this.streamDay : this.selectedDay) ?? now;
     const day = localDay(selected);
     const isToday = day === localDay(now);
     const header = root.createDiv({ cls: "manager-today-header" });
@@ -49,8 +54,9 @@ class TodayView extends ItemView {
     setIcon(refresh, "refresh-cw");
     refresh.onclick = () => void this.refresh();
     const nav = root.createDiv({ cls: "manager-today-tabs", attr: { role: "group", "aria-label": "Daily dashboard views" } });
-    for (const name of ["Today", "Stream", "Review", "Clips", "Overview"] as const) {
-      const button = nav.createEl("button", { text: name, cls: this.tab === name ? "is-active" : "", attr: { "aria-pressed": String(this.tab === name) } });
+    for (const name of ["Today", "Stream", "Review"] as const) {
+      const label = name === "Stream" ? "Timeline" : name;
+      const button = nav.createEl("button", { text: label, cls: this.tab === name ? "is-active" : "", attr: { title: label, "aria-label": label, "aria-pressed": String(this.tab === name) } });
       button.onclick = () => {
         if (this.tab === name) return;
         this.tab = name;
@@ -58,12 +64,25 @@ class TodayView extends ItemView {
         void this.refresh();
       };
     }
+    if (this.tab === "Stream") {
+      if (!isToday) {
+        const today = actions.createEl("button", { attr: { title: "Go to today", "aria-label": "Go to today" } });
+        setIcon(today, "calendar-days");
+        today.onclick = () => { this.streamDay = undefined; void this.refresh(); };
+      }
+      renderTimelineStream(this.app, root, scope, selected, now, this.notes, this.getCoverField, amount => {
+        this.streamDay = shiftStreamDay(selected, amount);
+        void this.refresh();
+      });
+      return;
+    }
     if (this.tab !== "Today") {
-      await renderJournalHistory(this.app, root, scope, this.tab, () => generation === this.generation, this.getActivitySettings());
+      await renderJournalReview(this.app, root, scope, () => generation === this.generation);
       return;
     }
     if (!isToday) {
-      const today = actions.createEl("button", { text: "Today" });
+      const today = actions.createEl("button", { attr: { title: "Go to today", "aria-label": "Go to today" } })
+      setIcon(today, "calendar-days");
       today.onclick = () => { this.selectedDay = undefined; void this.refresh(); };
     }
     const calendar = root.createDiv({ cls: "manager-today-calendar" });
@@ -73,7 +92,7 @@ class TodayView extends ItemView {
       this.selectedDay = date;
       void this.refresh();
     };
-    const prev = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { "aria-label": "Previous week" } });
+    const prev = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Previous week", "aria-label": "Previous week" } });
     setIcon(prev, "chevron-left");
     prev.onclick = () => shift(-7);
     const strip = calendar.createDiv({ cls: "manager-today-date-strip" });
@@ -88,50 +107,95 @@ class TodayView extends ItemView {
       button.createSpan({ cls: "manager-today-date-weekday", text: date.toLocaleDateString("en-US", { weekday: "short" }) });
       button.onclick = () => { this.selectedDay = key === localDay(now) ? undefined : date; void this.refresh(); };
     }
-    const next = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { "aria-label": "Next week" } });
+    const next = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Next week", "aria-label": "Next week" } });
     setIcon(next, "chevron-right");
     next.onclick = () => shift(7);
     const timeline = root.createDiv();
-    renderDailyTimeline(this.app, timeline, scope, selected, this.notes, this.calendar);
-    if (isToday) {
+    renderDailyTimeline(this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField);
+    if (day <= localDay(now)) {
       const composer = root.createDiv({ cls: "manager-today-composer" });
       const captureHeader = composer.createDiv({ cls: "manager-today-section-header" });
-      const jottingTitle = captureHeader.createEl("h2", { cls: "manager-dashboard-heading" });
-      setIcon(jottingTitle.createSpan({ cls: "manager-dashboard-heading-icon" }), "notebook-pen");
-      jottingTitle.createSpan({ text: "Jotting" });
+      const logTitle = captureHeader.createEl("h2", { cls: "manager-dashboard-heading" });
+      setIcon(logTitle.createSpan({ cls: "manager-dashboard-heading-icon" }), "notebook-pen");
+      logTitle.createSpan({ text: "Log" });
       const captureBox = composer.createDiv({ cls: "manager-today-capture-box" });
-      const input = captureBox.createEl("textarea", { attr: { rows: "1", placeholder: "Write something…", "aria-label": "Jotting" } });
+      const input = captureBox.createEl("textarea", { attr: { rows: "1", placeholder: "Write something…", "aria-label": "Log" } });
       input.value = this.draft;
       input.oninput = () => { this.draft = input.value; };
-      const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, monthlyPath(day));
+      const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, monthlyPath(day), this.getCoverField);
       const controls = captureBox.createDiv({ cls: "manager-today-actions" });
-      const clock = controls.createSpan({ cls: "manager-jotting-clock", attr: { "aria-label": "Current time (minutes and seconds)" } });
-      const updateClock = () => {
-        const now = new Date();
-        clock.setText([now.getMinutes(), now.getSeconds()].map(value => String(value).padStart(2, "0")).join(":"));
+      const timingButton = controls.createEl("button", { attr: { title: "Choose activity time", "aria-label": "Choose activity time", "aria-expanded": "false" } });
+      setIcon(timingButton, "clock");
+      const timing = captureBox.createDiv({ cls: "manager-jotting-time" });
+      let timed = this.draftTiming?.day === day || !isToday;
+      const initialStart = this.draftTiming?.day === day ? this.draftTiming.start : defaultJottingTime(now);
+      const options = timing.createEl("datalist", { attr: { id: "manager-jotting-times-" + (++nextTimeOptionsId) } });
+      for (let minute = 0; minute < 1440; minute += 30) options.createEl("option", { attr: { value: formatMinutes(minute) } });
+      const field = (label: string, value: string) => {
+        const group = timing.createEl("label", { cls: "manager-jotting-time-field" });
+        group.createSpan({ text: label });
+        return group.createEl("input", { type: "text", value, attr: { placeholder: "HH:mm", list: options.id, "aria-label": label } });
       };
-      updateClock();
-      scope.registerInterval(window.setInterval(updateClock, 1000));
+      const start = field("Time", initialStart);
+      const shiftTime = (amount: number) => {
+        start.value = shiftJottingTime(start.value, amount, defaultJottingTime(new Date()));
+        remember();
+      };
+      const earlier = timing.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes earlier", "aria-label": "30 minutes earlier" } });
+      setIcon(earlier, "minus");
+      earlier.onclick = () => shiftTime(-30);
+      const later = timing.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes later", "aria-label": "30 minutes later" } });
+      setIcon(later, "plus");
+      later.onclick = () => shiftTime(30);
+      const remember = () => {
+        this.draftTiming = timed ? { day, start: start.value } : undefined;
+      };
+      const syncTiming = () => {
+        timing.toggleClass("is-hidden", !timed);
+        timingButton.setAttribute("aria-expanded", String(timed));
+        timingButton.toggleClass("is-active", timed);
+        remember();
+      };
+      start.oninput = remember;
+      timingButton.onclick = () => {
+        if (!isToday) { start.focus(); return; }
+        timed = !timed;
+        if (timed) {
+          start.value = defaultJottingTime(new Date());
+        }
+        syncTiming();
+        if (timed) start.focus();
+      };
+      syncTiming();
       const save = controls.createEl("button", { attr: { title: "Send", "aria-label": "Send" } });
       setIcon(save, "send");
       const submit = async () => {
         const text = input.value.trim();
         if (!text || this.sending) return;
-        if (localDay(new Date()) !== day) { new Notice("The date changed. Refresh Today before adding an entry."); return; }
+        if (isToday && localDay(new Date()) !== day) { new Notice("The date changed. Refresh Today before adding an entry."); return; }
+        const selection = timed ? { day, start: start.value } : undefined;
+        if (selection) {
+          try { resolveJottingTime(selection); }
+          catch (error) { new Notice(error instanceof Error ? error.message : "Choose a valid activity time."); return; }
+        }
         closeSuggestions();
         this.sending = true;
         save.disabled = true;
         input.disabled = true;
+        timingButton.disabled = start.disabled = earlier.disabled = later.disabled = true;
         try {
-          await this.notes.jot(text);
+          await this.notes.jot(text, selection);
           if (this.draft === input.value) this.draft = "";
           if (generation === this.generation) {
             input.value = "";
+            timed = !isToday;
+            start.value = defaultJottingTime(new Date());
+            syncTiming();
             input.disabled = false;
             input.focus();
           }
-        } catch { new Notice("Could not save the entry. Your draft is preserved."); }
-        finally { this.sending = false; save.disabled = false; input.disabled = false; }
+        } catch (error) { new Notice("Could not save the entry. Your draft is preserved. " + (error instanceof Error ? error.message : String(error))); }
+        finally { this.sending = false; save.disabled = false; input.disabled = false; timingButton.disabled = start.disabled = earlier.disabled = later.disabled = false; }
       };
       save.onclick = () => void submit();
       input.onkeydown = event => {
@@ -148,7 +212,8 @@ class TodayView extends ItemView {
       return;
     }
     const file = files[0];
-    const open = actions.createEl("button", { text: "Open note" });
+    const open = actions.createEl("button", { attr: { title: "Open daily note", "aria-label": "Open daily note" } })
+    setIcon(open, "calendar-check");
     open.onclick = () => void this.app.workspace.getLeaf(true).openFile(file);
 
     try {
@@ -161,13 +226,24 @@ class TodayView extends ItemView {
       const section = root.createEl("section", { cls: "manager-today-section manager-today-section-tasks" });
       const heading = section.createDiv({ cls: "manager-today-section-header" });
       const tasksTitle = heading.createEl("h2", { cls: "manager-dashboard-heading" });
-      const sectionLink = (title: HTMLElement, label: string, icon: string, anchor?: string) => {
-        const button = title.createEl("button", { cls: "manager-dashboard-section-link", attr: { title: "Open " + label + " in daily note" } });
+      const sectionLink = (title: HTMLElement, label: string, icon: string, section?: (typeof found)[number]) => {
+        const button = title.createEl("button", { cls: "manager-dashboard-section-link", attr: { title: "Open " + label + " in daily note", "aria-label": "Open " + label + " in daily note" } });
         setIcon(button.createSpan({ cls: "manager-dashboard-heading-icon" }), icon);
         button.createSpan({ text: label });
-        button.onclick = () => void this.app.workspace.openLinkText(file.path + (anchor ? "#" + anchor : ""), file.path, true);
+        const originalLine = section ? Math.max(0, source.slice(0, section.start).trimEnd().split("\n").length - 1) : undefined;
+        button.onclick = async () => {
+          const heading = this.app.metadataCache.getFileCache(file)?.headings?.find(item => item.heading === section?.heading);
+          const line = heading?.position.start.line ?? originalLine;
+          const leaf = this.app.workspace.getLeaf(true);
+          await leaf.openFile(file, { active: true, eState: line === undefined ? {} : { line } });
+          if (line !== undefined && leaf.view instanceof MarkdownView && leaf.view.getMode() === "source") {
+            const position = { line, ch: 0 };
+            leaf.view.editor.setCursor(position);
+            leaf.view.editor.scrollIntoView({ from: position, to: position }, true);
+          }
+        };
       };
-      sectionLink(tasksTitle, "Tasks", "list-todo", taskSections[0]?.heading);
+      sectionLink(tasksTitle, "Tasks", "list-todo", taskSections[0]);
       const counts = heading.createSpan({ cls: "manager-today-muted" });
       const updateCounts = () => {
         const pending = checklist.filter(item => item.status === " ").length;
@@ -179,13 +255,23 @@ class TodayView extends ItemView {
       for (const match of taskSections) {
         const panel = section.createDiv({ cls: "manager-today-panel" });
         const body = panel.createDiv({ cls: "markdown-rendered" });
-        await MarkdownRenderer.render(this.app, match.body, body, file.path, scope);
-        if (generation !== this.generation) return;
         const rows = checklist.filter(row => row.statusOffset >= match.start && row.statusOffset < match.end);
-        const boxes = Array.from(body.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+        // Render the original list and its nested Markdown with a slot for each control.
+        // Vault offsets identify tasks even if an embed renders extra checkboxes.
+        let prefix = "manager-task-slot-";
+        while (match.body.includes(prefix)) prefix += "x";
+        let markdown = match.body;
+        for (const row of rows.slice().reverse()) {
+          const offset = row.statusOffset - match.start;
+          markdown = markdown.slice(0, offset - 1) + "`" + prefix + row.statusOffset + "`" + markdown.slice(offset + 2);
+        }
+        await MarkdownRenderer.render(this.app, markdown, body, file.path, scope);
+        if (generation !== this.generation) return;
+        const slots = new Map(Array.from(body.querySelectorAll("code"))
+          .filter(el => !el.closest(".internal-embed"))
+          .map(el => [el.textContent, el]));
         const originalLists = Array.from(body.querySelectorAll("ul, ol"));
-        const canGroup = boxes.length === rows.length && boxes.every(box => box.closest("li"));
-        const columns = canGroup ? body.createDiv({ cls: "manager-task-columns" }) : undefined;
+        const columns = body.createDiv({ cls: "manager-task-columns" });
         const makeColumn = () => {
           const column = columns?.createDiv({ cls: "manager-task-column" });
           return column?.createEl("ul", { cls: "contains-task-list manager-task-column-list" });
@@ -199,18 +285,17 @@ class TodayView extends ItemView {
           const next = Array.from(list.children).find(child => Number((child as HTMLElement).dataset.managerTaskIndex) > index);
           list.insertBefore(item, next ?? null);
         };
-        boxes.forEach((box, index) => {
-          const row = rows[index];
-          box.disabled = boxes.length !== rows.length || !row || !/^[ xX]$/.test(row.status);
-          if (box.disabled) {
-            const item = box.closest("li");
-            if (canGroup && item) placeTask(item, index);
-            return;
-          }
-          const checkbox = box.cloneNode(true) as HTMLInputElement;
-          checkbox.disabled = false;
-          box.replaceWith(checkbox);
-          const item = checkbox.closest("li");
+        rows.forEach((row, index) => {
+          const slot = slots.get(prefix + row.statusOffset);
+          if (!slot) return;
+          const item = slot.closest("li");
+          item?.addClass("task-list-item");
+          const checkbox = slot.ownerDocument.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.className = "manager-owned-task-checkbox";
+          checkbox.disabled = !/^[ xX]$/.test(row.status);
+          checkbox.setAttribute("aria-label", row.text || "Toggle task");
+          slot.replaceWith(checkbox);
           const updateStyle = () => {
             checkbox.checked = row.status.toLowerCase() === "x";
             item?.toggleClass("manager-task-completed", checkbox.checked);
@@ -222,8 +307,7 @@ class TodayView extends ItemView {
           if (item) placeTask(item, index);
           checkbox.addEventListener("click", event => {
             event.stopImmediatePropagation();
-            event.preventDefault();
-            if (saving) return;
+            if (saving) { event.preventDefault(); return; }
             saving = true;
             const status = row.status === " " ? "x" : " ";
             checkbox.disabled = true;
@@ -231,8 +315,15 @@ class TodayView extends ItemView {
               try {
                 let updated = source;
                 await this.notes.editTasks(file, current => {
-                  if (current !== source) throw new Error("Note has changed");
-                  updated = current.slice(0, row.statusOffset) + status + current.slice(row.statusOffset + 1);
+                  const liveSection = findSections(current, getFrontMatterInfo(current).contentStart)
+                    .filter(part => part.kind === "tasks")[taskSections.indexOf(match)];
+                  if (!liveSection || liveSection.heading !== match.heading) throw new Error("Task section has changed");
+                  const liveRows = taskLines(liveSection.body, liveSection.start);
+                  if (liveRows.length !== rows.length || liveRows.some((task, i) => task.text !== rows[i].text || task.status !== rows[i].status)) {
+                    throw new Error("Task list has changed");
+                  }
+                  const offset = liveRows[index].statusOffset;
+                  updated = current.slice(0, offset) + status + current.slice(offset + 1);
                   return updated;
                 });
                 source = updated;
@@ -241,6 +332,7 @@ class TodayView extends ItemView {
                 if (item) placeTask(item, index);
                 updateCounts();
               } catch {
+                updateStyle();
                 new Notice("Could not save the task. Refresh and try again.");
               } finally {
                 saving = false;
@@ -260,7 +352,7 @@ class TodayView extends ItemView {
       const trackers = root.createEl("section", { cls: "manager-today-section manager-today-section-trackers" });
       const trackerHeader = trackers.createDiv({ cls: "manager-today-section-header" });
       const trackerTitle = trackerHeader.createEl("h2", { cls: "manager-dashboard-heading" });
-      sectionLink(trackerTitle, "Trackers", "activity", trackerSections[0]?.heading);
+      sectionLink(trackerTitle, "Trackers", "activity", trackerSections[0]);
       if (!trackerSections.length) trackers.createDiv({ cls: "manager-today-muted", text: "No trackers section in this note." });
       for (const match of trackerSections) {
         const panel = trackers.createDiv({ cls: "manager-today-panel" });
@@ -279,10 +371,10 @@ class TodayView extends ItemView {
   }
 }
 
-export function registerTodayView(plugin: Plugin, getActivitySettings: () => ActivitySettings): void {
+export function registerTodayView(plugin: Plugin, getCoverField: () => string): void {
   const notes = new NoteTimeline(plugin);
   const calendar = new AppleSchedule(plugin);
-  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, getActivitySettings, notes, calendar));
+  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField));
   const open = async () => {
     const existing = plugin.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     const leaf = existing ?? plugin.app.workspace.getLeaf(true);

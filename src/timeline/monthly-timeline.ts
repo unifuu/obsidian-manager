@@ -45,7 +45,26 @@ export function updateMonth(source: string, day: string, events: NoteActivity[],
   const range = monthlyDays(source).get(day);
   const body = range ? source.slice(range.start, range.end) : "";
   const nl = source.includes("\r\n") ? "\r\n" : "\n";
-  const original = timelineContent(body);
+  // An interrupted write can leave the final managed block unclosed.
+  // Recover only unambiguous trailing blocks; never discard existing note text.
+  let repaired = body;
+  const scheduleStart = "<!-- manager:schedule -->";
+  const scheduleEnd = "<!-- /manager:schedule -->";
+  const opened = body.indexOf(startMarker);
+  const scheduleAt = body.indexOf(scheduleStart);
+  if (opened >= 0 && body.indexOf(endMarker) < 0) {
+    if (body.indexOf(startMarker, opened + startMarker.length) >= 0) throw new Error("Duplicate timeline markers");
+    if (scheduleAt > opened && body.indexOf(scheduleEnd) < 0) {
+      const tail = body.slice(scheduleAt + scheduleStart.length);
+      // A missing schedule end is only safe to infer for an empty or recognizable schedule.
+      if (tail.split(/\r?\n/).some(line => line.trim() && line.trim() !== "**Apple Calendar**" && !/^\s*- (?:All day|\d{2}:\d{2} to \d{2}:\d{2}) · .+ \(.+\)\s*$/.test(line))) {
+        throw new Error("Incomplete schedule markers; close the schedule block in the monthly note.");
+      }
+      repaired += (repaired.endsWith(nl) ? "" : nl) + scheduleEnd + nl;
+    }
+    repaired += (repaired.endsWith(nl) ? "" : nl) + endMarker;
+  }
+  const original = timelineContent(repaired);
   const managed = body.includes(startMarker);
   const seed = managed ? [startMarker, original, endMarker].join(nl) : "";
   const generated = updateTimelineMarkdown(seed, events, schedule, imported);
@@ -53,9 +72,9 @@ export function updateMonth(source: string, day: string, events: NoteActivity[],
   const block = [startMarker, timelineContent(generated), endMarker].join(nl).replace(/\r?\n/g, nl);
   if (range) {
     const from = managed ? range.start + body.indexOf(startMarker) : range.end;
-    const to = managed ? range.start + body.indexOf(endMarker, body.indexOf(startMarker)) + endMarker.length : from;
+    const to = managed ? (body.includes(endMarker) ? range.start + body.indexOf(endMarker, body.indexOf(startMarker)) + endMarker.length : range.end) : from;
     return source.slice(0, from) + (managed ? "" : (source.slice(0, from).endsWith(nl) ? nl : nl + nl)) + block
-      + (managed ? "" : nl + (to < source.length ? nl : "")) + source.slice(to);
+      + (managed && body.includes(endMarker) ? "" : nl + (to < source.length ? nl : "")) + source.slice(to);
   }
   const gap = !source || source.endsWith(nl + nl) ? "" : source.endsWith(nl) ? nl : nl + nl;
   return source + gap + "## " + day + nl + nl + block + nl;

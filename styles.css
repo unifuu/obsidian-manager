@@ -44,11 +44,11 @@
 
 .obsidian-eve-progress-planner { margin-bottom: 1.25em; padding-bottom: 0.75em; border-bottom: 1px solid var(--background-modifier-border); }
 .obsidian-eve-progress-plan-list { display: flex; flex-direction: column; gap: 10px; padding: 2px 6px 2px 2px; }
-.obsidian-eve-progress-plan-group { display: grid; grid-template-columns: repeat(auto-fill, 90px); justify-content: start; gap: 8px; padding: 12px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
+.obsidian-eve-progress-plan-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(72px, calc((100% - 24px) / 5))), 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
 .obsidian-eve-progress-plan-row { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 4px; border-radius: calc(var(--radius-m) - 2px); cursor: pointer; transition: background-color 120ms ease, transform 120ms ease; }
 .obsidian-eve-progress-plan-row:hover { background: var(--background-modifier-hover); transform: translateY(-2px); }
 .obsidian-eve-progress-plan-row:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
-.obsidian-eve-progress-plan-cover { width: 82px; height: 116px; border: 2px solid var(--background-modifier-border); border-radius: var(--radius-m); object-fit: cover; background: var(--background-modifier-border); box-shadow: 0 3px 10px rgb(0 0 0 / 22%); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.obsidian-eve-progress-plan-cover { box-sizing: border-box; width: 100%; height: auto; aspect-ratio: 82 / 116; border: 2px solid var(--background-modifier-border); border-radius: var(--radius-m); object-fit: cover; background: var(--background-modifier-border); box-shadow: 0 3px 10px rgb(0 0 0 / 22%); transition: border-color 120ms ease, box-shadow 120ms ease; }
 .obsidian-eve-progress-plan-row:hover .obsidian-eve-progress-plan-cover { border-color: var(--interactive-accent); }
 .obsidian-eve-progress-plan-row.is-planned { background: color-mix(in srgb, var(--color-green) 16%, var(--background-secondary)); }
 .obsidian-eve-progress-plan-row.is-planned .obsidian-eve-progress-plan-cover { border-color: var(--color-green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-green) 45%, transparent), 0 4px 14px rgb(0 0 0 / 26%); }
@@ -313,7 +313,7 @@
 
 .manager-today-tabs { display: flex; gap: 4px; overflow-x: auto; margin: 22px 0 10px; padding: 4px; border-radius: 14px; background: var(--background-secondary); }
 .manager-today-page .manager-today-tabs button { flex: 1 0 auto; min-width: 0; padding: 8px 12px; height: auto; border-radius: 10px; background: transparent; box-shadow: none; color: var(--text-muted); }
-.manager-today-page .manager-today-tabs button.is-active { background: var(--background-primary); color: var(--text-accent); font-weight: 650; }
+.manager-today-page .manager-today-tabs button.is-active { background: var(--background-modifier-hover); color: var(--text-accent); font-weight: 650; box-shadow: inset 0 0 0 1px var(--background-modifier-border); }
 .manager-history-description { margin: 16px 0 24px; }
 .manager-history-day { padding: 20px 0; border-bottom: 1px solid var(--background-modifier-border); }
 .manager-history-day-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -326,9 +326,6 @@
 .manager-history-stream-content > :first-child, .manager-history-clip > :first-child { margin-top: 0; }
 .manager-history-stream-content > :last-child, .manager-history-clip > :last-child { margin-bottom: 0; }
 .manager-history-clip { background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 12px; padding: 12px 16px; margin: 8px 0; overflow-wrap: anywhere; }
-.manager-history-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-.manager-history-stat { background: var(--background-secondary); border-radius: 12px; padding: 14px; }
-.manager-history-value { font-size: 1.5em; font-weight: 650; font-variant-numeric: tabular-nums; }
 .manager-history-more { margin: 12px auto; display: block; }
 .manager-history-more[hidden] { display: none; }
 
@@ -375,8 +372,25 @@
 }
 .manager-today-page .manager-today-actions button:hover,
 .manager-today-page .manager-today-edit:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
-.manager-today-tabs { width: fit-content; max-width: 100%; margin: 16px 0 8px; padding: 3px; gap: 2px; border-radius: 7px; }
-.manager-today-page .manager-today-tabs button { flex: 0 0 auto; font-size: var(--font-ui-small); padding: 5px 10px; border-radius: 5px; }
+.manager-today-tabs { width: fit-content; max-width: 100%; margin: 16px 0 8px; padding: 0; gap: 4px; border-radius: 0; background: transparent; }
+.manager-today-page .manager-today-tabs button {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+}
+.manager-today-page .manager-today-tabs button.is-active {
+  background: color-mix(in srgb, var(--background-primary) 92%, var(--text-normal) 8%);
+  border-color: var(--background-modifier-border);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-weight: 600;
+}
 .manager-today-calendar { margin: 12px 0 20px; }
 .manager-today-page button.manager-today-date { min-height: 38px; padding: 4px 0; gap: 1px; border-radius: 7px; }
 .manager-today-date-number { font-size: 1em; font-weight: 600; }
@@ -394,6 +408,7 @@
 .manager-today-section-header > :not(h2), .manager-daily-timeline .manager-history-day-header > :not(h2) { order: 2; }
 .manager-today-panel { background: transparent; border: 0; padding: 4px 0; border-radius: 0; }
 .manager-today-section-tasks .manager-today-panel,
+.manager-review-day .manager-today-panel,
 .manager-today-section-trackers .manager-today-panel { background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 9px; padding: 8px 12px; }
 .manager-today-section-tasks .task-list-item {
   padding-block: 0;
@@ -409,7 +424,7 @@
 .manager-today-page .manager-history-stream-row { gap: 10px; margin: 0; }
 .manager-today-page .manager-history-time { font-size: var(--font-ui-smaller); padding-top: 5px; }
 .manager-today-page .manager-history-stream-content { padding: 4px 0 5px 12px; line-height: 1.55; }
-.manager-today-page .manager-history-stream-content::before { top: 10px; left: -3px; width: 5px; height: 5px; background: var(--text-faint); }
+.manager-today-page .manager-history-stream-content::before { top: 10px; left: -0.5px; width: 5px; height: 5px; transform: translateX(-50%); background: var(--text-faint); }
 .manager-daily-timeline .manager-history-stream-row { grid-template-columns: 64px minmax(0, 1fr); }
 .manager-timeline-kind { display: inline-block; margin-inline-end: 7px; font-size: var(--font-ui-smaller); }
 .manager-timeline-list .manager-timeline-link { font-size: inherit; text-align: left; }
@@ -423,7 +438,13 @@
 }
 
 
-.manager-jotting-clock { color: var(--text-muted); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
+.manager-jotting-time { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding: 8px 4px 4px; border-top: 1px solid var(--background-modifier-border); margin-top: 4px; }
+.manager-jotting-time.is-hidden { display: none; }
+.manager-jotting-time-field { display: flex; flex-direction: column; gap: 3px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.manager-jotting-time-field input { font-variant-numeric: tabular-nums; }
+.manager-today-page .manager-today-actions button.is-active { color: var(--text-accent); background: var(--background-modifier-hover); }
+.manager-jotting-time button { font-size: var(--font-ui-smaller); }
+.manager-jotting-time button.manager-jotting-time-step { width: 28px; min-height: 28px; padding: 0; border-radius: 5px; }
 
 .manager-today-section-tasks .task-list-item + .task-list-item {
   border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 40%, transparent);
@@ -446,7 +467,7 @@
 }
 .manager-today-page .markdown-rendered ul.manager-task-column-list { margin: 0; padding-inline-start: 0; list-style: none; }
 .manager-today-page .manager-task-column-list > li { margin-inline-start: 0; padding-inline-start: 0; list-style: none; }
-.manager-today-page .manager-task-column-list > li .task-list-item-checkbox { margin-inline-start: 0; margin-inline-end: 6px; }
+.manager-today-page .manager-task-column-list > li .manager-owned-task-checkbox { margin-inline-start: 0; margin-inline-end: 6px; }
 .manager-today-page .manager-task-column-list > li + li { border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 40%, transparent); }
 .manager-task-column-list:empty::after { content: "No tasks"; color: var(--text-faint); font-size: var(--font-ui-smaller); }
 @container (max-width: 350px) {
@@ -479,3 +500,158 @@
 .manager-jotting-suggestion { padding: 5px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
 .manager-jotting-suggestion.is-selected, .manager-jotting-suggestion:hover { background: var(--background-modifier-hover); }
 .manager-jotting-suggestion-path { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+
+/* Compact wikilink suggestion covers with a two-line label. */
+.manager-jotting-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.manager-link-thumbnail {
+  width: 32px;
+  height: 46px;
+  flex: 0 0 32px;
+  object-fit: cover;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.manager-link-suggestion-label {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+/* Native rows can have theme-dependent inline, flex, or nested text layouts.
+   Keep the thumbnail out of the text flow and reserve its own left column. */
+.suggestion-container .suggestion-item.manager-native-link-suggestion:has(> .manager-link-thumbnail) {
+  position: relative !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center !important;
+  align-items: center !important;
+  gap: 0 !important;
+  box-sizing: border-box;
+  min-height: 58px;
+  padding-inline-start: 52px !important;
+  padding-block: 6px !important;
+}
+.suggestion-container .suggestion-item.manager-native-link-suggestion > .manager-link-thumbnail {
+  position: absolute !important;
+  inset-inline-start: 12px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  display: block !important;
+  margin: 0 !important;
+  width: 32px !important;
+  height: 46px !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+.suggestion-container .suggestion-item.manager-native-link-suggestion:has(> .manager-link-thumbnail) > .suggestion-content {
+  display: block !important;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.suggestion-container .suggestion-item.manager-native-link-suggestion:has(> .manager-link-thumbnail) :is(.suggestion-title, .suggestion-note) {
+  display: block !important;
+  min-width: 0;
+  margin-block: 0 !important;
+  overflow-wrap: anywhere;
+}
+.suggestion-container .suggestion-item.manager-native-link-suggestion:has(> .manager-link-thumbnail):has(> .suggestion-aux) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px !important;
+}
+.suggestion-container .suggestion-item.manager-native-link-suggestion:has(> .manager-link-thumbnail) > :is(.suggestion-content, .suggestion-title, .suggestion-note) {
+  grid-column: 1;
+}
+.suggestion-container .suggestion-item.manager-native-link-suggestion:has(> .manager-link-thumbnail) > .suggestion-aux {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.manager-daily-timeline .manager-timeline-editable::before { display: none; }
+.manager-daily-timeline button.manager-timeline-dot {
+  position: absolute; top: 1px; left: -0.5px; width: 20px; height: 20px;
+  padding: 0; background: transparent; box-shadow: none; border: 0;
+  display: flex; align-items: center; justify-content: center; transform: translateX(-50%);
+}
+.manager-timeline-dot::after { content: ""; width: 5px; height: 5px; background: var(--text-faint); border-radius: 50%; }
+.manager-timeline-dot:hover::after, .manager-timeline-dot:focus-visible::after { background: var(--text-accent); width: 9px; height: 9px; }
+
+/* Center point markers and timestamps on the first activity line, even when it wraps. */
+.manager-daily-timeline .manager-history-stream-row {
+  --manager-timeline-point-line-height: calc(var(--font-ui-medium) * 1.55);
+}
+.manager-daily-timeline .manager-history-stream-row > .manager-history-time,
+.manager-daily-timeline .manager-history-stream-row > .manager-history-stream-content {
+  line-height: var(--manager-timeline-point-line-height);
+  padding-top: 4px;
+}
+.manager-daily-timeline .manager-history-stream-row .manager-history-stream-content::before,
+.manager-daily-timeline .manager-history-stream-row button.manager-timeline-dot {
+  top: calc(4px + var(--manager-timeline-point-line-height) / 2);
+  transform: translate(-50%, -50%);
+}
+
+.manager-timeline-edit-title { width: 100%; }
+.manager-jotting-time-field input { width: 90px; }
+
+.manager-today-page .manager-today-tabs button { display: inline-flex; align-items: center; justify-content: center; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.manager-today-page .manager-today-tabs button:not(.is-active):hover { background: color-mix(in srgb, var(--background-primary) 96%, var(--text-normal) 4%); color: var(--text-normal); }
+.manager-today-page .manager-history-day-title { text-decoration: none; }
+.manager-timeline-edit-title { margin-bottom: 8px; }
+
+.manager-daily-timeline .manager-timeline-note-color {
+  --manager-timeline-display-color: color-mix(in srgb, var(--background-primary) 42%, var(--manager-timeline-note-color) 58%);
+}
+.manager-daily-timeline .manager-timeline-note-color .manager-history-stream-content {
+  border-left-color: var(--manager-timeline-display-color);
+}
+.manager-daily-timeline .manager-timeline-note-color .manager-history-stream-content::before,
+.manager-daily-timeline .manager-timeline-note-color button.manager-timeline-dot::after {
+  background: var(--manager-timeline-display-color);
+}
+
+/* Stream: rolling three-day comparison using the same daily timeline. */
+.manager-today-page.manager-stream-page { max-width: 1440px; }
+.manager-stream-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 10px; }
+.manager-stream-columns {
+  display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr));
+  align-items: stretch; gap: 10px; overflow-x: auto; padding-bottom: 8px;
+}
+.manager-stream-column {
+  min-width: 0; padding: 10px;
+}
+.manager-stream-column.is-today {
+  background: color-mix(in srgb, var(--background-primary) 96%, var(--interactive-accent) 4%);
+}
+.manager-stream-day-header {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  text-align: center; padding: 6px 0 12px; border-bottom: 1px solid var(--background-modifier-border);
+}
+.manager-stream-column.is-today .manager-stream-day-header h2 { color: var(--text-accent); }
+.manager-stream-column .manager-daily-timeline { margin: 12px 0 0; }
+.manager-stream-column .manager-daily-timeline .manager-history-stream-row { grid-template-columns: 46px minmax(0, 1fr); gap: 8px; }
+.manager-stream-column .manager-history-stream-content { padding-inline-start: 9px; }
+
+.manager-review-day .manager-today-panel.markdown-rendered { padding: 8px 12px; overflow-wrap: anywhere; }
+.manager-review-day .manager-today-panel > :first-child { margin-block-start: 0; }
+.manager-review-day .manager-today-panel > :last-child { margin-block-end: 0; }
+.manager-review-day .manager-dashboard-heading .manager-history-day-title { font: inherit; }
+
+.manager-review-day { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; }
+.manager-review-date { line-height: 1.6rem; font-variant-numeric: tabular-nums; }
+.manager-review-day .manager-review-date a { color: var(--text-muted); font-size: var(--font-ui-small); font-weight: 500; }
+.manager-review-sections { position: relative; border-inline-start: 1px solid var(--background-modifier-border); padding: 0 0 20px 14px; min-width: 0; }
+.manager-review-sections::before { content: ""; position: absolute; inset-inline-start: -3px; top: .8rem; translate: 0 -50%; width: 5px; height: 5px; border-radius: 50%; background: var(--text-faint); }
+.manager-review-sections .manager-today-section-header { min-height: 1.6rem; margin-bottom: 6px; }
+.manager-review-sections .manager-today-panel + .manager-today-section-header { margin-top: 14px; }
+
+.manager-review-weekday { font-size: var(--font-ui-smaller); color: var(--text-muted); line-height: 1.3; text-align: right; }
+
+.manager-today-section-tasks input.manager-owned-task-checkbox:enabled { pointer-events: auto; cursor: pointer; }
