@@ -5,6 +5,7 @@ import { AppleSchedule } from "./calendar-timeline";
 import { NoteActivity, NoteTimeline } from "./note-timeline";
 import { formatMinutes, resolveJottingTime, shiftJottingTime } from "./jotting-time";
 import { attachJottingLinks } from "../daily-notes/jotting-links";
+import { attachRelatedNotesEditor } from "./related-notes-editor";
 import { localDay } from "../daily-notes/today-model";
 
 export function renderDailyTimeline(app: App, root: HTMLElement, scope: Component, selected: Date, notes: NoteTimeline, calendar: AppleSchedule | null, getCoverField: () => string = () => "cover"): void {
@@ -33,10 +34,11 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
   const draw = () => {
     if (!active) return;
     list.empty();
+    const sourcePath = notes.monthlyPath(day);
     const rows = activity.map(item => ({ entry: item, at: item.time, allDay: !!item.allDay, time: item.allDay ? "All day" : clock(item.time), label: item.label ?? item.kind, title: item.detail ?? item.display ?? item.path, path: item.path }))
       .sort((a, b) => b.at - a.at);
     for (const item of rows) {
-      const color = timelineNoteColor(app, item.title, item.path, notes.monthlyPath(day));
+      const color = timelineNoteColor(app, item.title, item.path, sourcePath, item.entry.relatedNotes);
       const row = list.createDiv({
         cls: "manager-history-stream-row" + (color ? " manager-timeline-note-color" : ""),
         attr: color ? { style: "--manager-timeline-note-color: " + color } : undefined
@@ -51,8 +53,12 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
           const titleBox = modal.contentEl.createDiv({ cls: "manager-timeline-edit-title-box" });
           const title = titleBox.createEl("input", { type: "text", value: item.entry.detail ?? item.title, attr: { "aria-label": "Activity title" } });
           title.addClass("manager-timeline-edit-title");
-          const closeSuggestions = attachJottingLinks(app, scope, title, titleBox, notes.monthlyPath(day), getCoverField);
-          modal.onClose = () => closeSuggestions();
+          const editorScope = scope.addChild(new Component());
+          modal.onClose = () => scope.removeChild(editorScope);
+          attachJottingLinks(app, editorScope, title, titleBox, sourcePath, getCoverField);
+          let relatedNotes = item.entry.relatedNotes ?? [];
+          const refreshRelatedNotes = attachRelatedNotesEditor(app, editorScope, title, modal.contentEl, sourcePath,
+            () => relatedNotes, links => { relatedNotes = links; });
           const times = modal.contentEl.createDiv({ cls: "manager-jotting-time" });
           const field = (label: string, value: string) => {
             const group = times.createEl("label", { cls: "manager-jotting-time-field" });
@@ -92,15 +98,18 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
           setIcon(save, "check");
           save.onclick = async () => {
             save.disabled = true;
+            title.disabled = true;
+            refreshRelatedNotes();
             try {
               const selection = { day, start: start.value.trim() };
               resolveJottingTime(selection);
-              await notes.editEntry(day, item.entry, title.value, selection);
+              await notes.editEntry(day, item.entry, title.value, selection, relatedNotes);
               modal.close();
               await readNotes();
             } catch (error) {
               new Notice(error instanceof Error ? error.message : "Could not update timeline entry.");
-              save.disabled = false;
+              save.disabled = title.disabled = false;
+              refreshRelatedNotes();
             }
           };
           modal.open();
@@ -113,7 +122,11 @@ export function renderDailyTimeline(app: App, root: HTMLElement, scope: Componen
         addEditDot("manager-timeline-dot", "Edit timeline entry");
       }
       body.createSpan({ cls: "manager-timeline-kind manager-today-muted", text: item.label });
-      renderTimelineTitle(app, body, item.title, item.path, item.path || notes.monthlyPath(day));
+      renderTimelineTitle(app, body, item.title, item.path, item.path || sourcePath);
+      if (item.entry.relatedNotes?.length) {
+        const related = body.createDiv({ cls: "manager-timeline-related-notes", attr: { role: "group", "aria-label": "Related notes" } });
+        for (const link of item.entry.relatedNotes) renderTimelineTitle(app, related, `[[${link}]]`, "", sourcePath);
+      }
     }
     if (!rows.length) list.createEl("p", { cls: "manager-today-muted", text: "No activity for this day yet." });
   };

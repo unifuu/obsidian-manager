@@ -507,6 +507,39 @@
 .manager-jotting-suggestion.is-selected, .manager-jotting-suggestion:hover { background: var(--background-modifier-hover); }
 .manager-jotting-suggestion-path { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 
+.manager-related-note-editor, .manager-related-note-options, .manager-timeline-related-notes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.manager-related-note-editor { padding: 3px 4px; }
+.manager-related-note-options:empty { display: none; }
+.manager-related-note-editor button, .manager-daily-timeline .manager-timeline-related-notes a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.manager-related-note-editor button:hover, .manager-daily-timeline .manager-timeline-related-notes a:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-accent);
+}
+.manager-related-note-editor button.manager-related-note-pick { border-color: transparent; }
+.manager-related-note-selection svg { display: block; width: 12px; height: 12px; }
+.manager-timeline-related-notes { margin-top: 3px; }
+
 /* Compact wikilink suggestion covers with a two-line label. */
 .manager-jotting-suggestion {
   display: flex;

@@ -3,11 +3,12 @@ import { localDay } from "../daily-notes/today-model";
 
 import { JottingTime, resolveJottingTime } from "./jotting-time";
 import { DEFAULT_TIMELINE_FOLDER, TimelineNotes } from "./timeline-notes";
+import { linkLogActivityTitle } from "./timeline-title";
 import type { CalendarItem } from "./calendar-timeline";
 
 import { snapshot, Snapshot } from "./timeline-changes";
 
-export interface NoteActivity { time: number; endTime?: number; path: string; kind: "Created" | "Updated" | "Renamed" | "Checked" | "Reopened" | "Logged"; detail?: string; sequence?: number; display?: string; allDay?: boolean; label?: string; sourceRow?: string; originalDetail?: string; }
+export interface NoteActivity { time: number; endTime?: number; path: string; kind: "Created" | "Updated" | "Renamed" | "Checked" | "Reopened" | "Logged"; detail?: string; relatedNotes?: readonly string[]; sequence?: number; display?: string; allDay?: boolean; label?: string; sourceRow?: string; originalDetail?: string; }
 
 export class NoteTimeline {
   private readonly listeners = new Set<(day: string) => void>();
@@ -150,19 +151,20 @@ export class NoteTimeline {
     }
     await this.pending;
   }
-  async jot(text: string, selection?: JottingTime): Promise<void> {
+  async jot(text: string, selection?: JottingTime, relatedNotes?: readonly string[]): Promise<void> {
     const timing = selection ? resolveJottingTime(selection) : { time: Date.now() };
     const day = selection?.day ?? localDay(new Date(timing.time));
-    const event: NoteActivity = { ...timing, path: "", kind: "Logged", detail: text, sequence: selection ? Date.now() : undefined };
+    const detail = linkLogActivityTitle(this.plugin.app, text, this.monthlyPath(day));
+    const event: NoteActivity = { ...timing, path: "", kind: "Logged", detail, relatedNotes, sequence: selection ? Date.now() : undefined };
     const write = this.pending.then(() => this.markdown.save(day, [event])).then(() => {
       this.listeners.forEach(notify => notify(day));
     });
     this.pending = write.catch(() => {});
     return write;
   }
-  editEntry(day: string, item: NoteActivity, title: string, selection: JottingTime): Promise<void> {
+  editEntry(day: string, item: NoteActivity, title: string, selection: JottingTime, relatedNotes?: readonly string[]): Promise<void> {
     const timing = resolveJottingTime(selection);
-    const write = this.pending.then(() => this.markdown.edit(day, item, title, timing)).then(() => {
+    const write = this.pending.then(() => this.markdown.edit(day, item, title, timing, relatedNotes)).then(() => {
       this.listeners.forEach(notify => notify(day));
     });
     this.pending = write.catch(() => {});

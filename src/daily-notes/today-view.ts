@@ -2,6 +2,7 @@ import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline } from "../timeline/note-timeline";
+import { attachRelatedNotesEditor } from "../timeline/related-notes-editor";
 import { AppleSchedule } from "../timeline/calendar-timeline";
 import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
 import { isDailyNote } from "./activity";
@@ -16,6 +17,7 @@ class TodayView extends ItemView {
   private renderScope?: Component;
   private generation = 0;
   private draft = "";
+  private draftRelatedNotes: readonly string[] = [];
   private draftTiming?: { day: string; start: string };
   private sending = false;
   private selectedDay?: Date;
@@ -121,7 +123,10 @@ class TodayView extends ItemView {
       const input = captureBox.createEl("textarea", { attr: { rows: "1", placeholder: "Write something…", "aria-label": "Log" } });
       input.value = this.draft;
       input.oninput = () => { this.draft = input.value; };
-      const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, this.notes.monthlyPath(day), this.getCoverField);
+      const sourcePath = this.notes.monthlyPath(day);
+      const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, sourcePath, this.getCoverField);
+      const refreshRelatedNotes = attachRelatedNotesEditor(this.app, scope, input, captureBox, sourcePath,
+        () => this.draftRelatedNotes, links => { this.draftRelatedNotes = links; });
       const controls = captureBox.createDiv({ cls: "manager-today-actions" });
       const timingButton = controls.createEl("button", { attr: { title: "Choose activity time", "aria-label": "Choose activity time", "aria-expanded": "false" } });
       setIcon(timingButton, "clock");
@@ -181,10 +186,15 @@ class TodayView extends ItemView {
         this.sending = true;
         save.disabled = true;
         input.disabled = true;
+        const relatedNotes = this.draftRelatedNotes;
+        refreshRelatedNotes();
         timingButton.disabled = start.disabled = earlier.disabled = later.disabled = true;
         try {
-          await this.notes.jot(text, selection);
-          if (this.draft === input.value) this.draft = "";
+          await this.notes.jot(text, selection, relatedNotes);
+          if (this.draft === input.value && this.draftRelatedNotes === relatedNotes) {
+            this.draft = "";
+            this.draftRelatedNotes = [];
+          }
           if (generation === this.generation) {
             input.value = "";
             timed = !isToday;
@@ -194,7 +204,11 @@ class TodayView extends ItemView {
             input.focus();
           }
         } catch (error) { new Notice("Could not save the entry. Your draft is preserved. " + (error instanceof Error ? error.message : String(error))); }
-        finally { this.sending = false; save.disabled = false; input.disabled = false; timingButton.disabled = start.disabled = earlier.disabled = later.disabled = false; }
+        finally {
+          this.sending = false;
+          save.disabled = input.disabled = timingButton.disabled = start.disabled = earlier.disabled = later.disabled = false;
+          if (generation === this.generation) refreshRelatedNotes();
+        }
       };
       save.onclick = () => void submit();
       input.onkeydown = event => {

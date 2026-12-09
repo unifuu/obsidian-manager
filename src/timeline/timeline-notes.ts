@@ -34,7 +34,7 @@ export class TimelineNotes {
     const file = this.app.vault.getAbstractFileByPath(this.monthlyPath(day));
     return file instanceof TFile ? parseTimelineRows(monthDayBody(await this.app.vault.read(file), day), day) : [];
   }
-  async edit(day: string, item: NoteActivity, title: string, timing: { time: number }): Promise<void> {
+  async edit(day: string, item: NoteActivity, title: string, timing: { time: number }, relatedNotes?: readonly string[]): Promise<void> {
     const vault = this.app.vault;
     const file = vault.getAbstractFileByPath(this.monthlyPath(day));
     if (!(file instanceof TFile)) throw new Error("Timeline note no longer exists.");
@@ -42,7 +42,7 @@ export class TimelineNotes {
       const range = monthlyDays(source).get(day);
       if (!range) throw new Error("Timeline date no longer exists.");
       const body = source.slice(range.start, range.end);
-      return source.slice(0, range.start) + editTimelineRow(body, item, title, timing) + source.slice(range.end);
+      return source.slice(0, range.start) + editTimelineRow(body, item, title, timing, relatedNotes) + source.slice(range.end);
     });
   }
   async delete(day: string, item: NoteActivity): Promise<void> {

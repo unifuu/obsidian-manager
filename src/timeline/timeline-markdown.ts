@@ -1,10 +1,29 @@
 import type { CalendarItem } from "./calendar-timeline";
 import type { NoteActivity } from "./note-timeline";
+import { wikiLinkContents } from "./related-note-matches";
 
 const open = "<!-- manager:timeline -->";
 const close = "<!-- /manager:timeline -->";
 const calendarStart = "<!-- manager:schedule -->";
 const calendarEnd = "<!-- /manager:schedule -->";
+const relatedMarker = "<!-- manager:related -->";
+
+function relatedSuffix(links: readonly string[] = []): string {
+  if (!links.length) return "";
+  if (links.some(link => !link.trim() || /[\[\]\r\n]|<!--/.test(link))) {
+    throw new Error("A related note has an invalid wikilink.");
+  }
+  return " " + relatedMarker + " " + links.map(link => `[[${link}]]`).join(" ");
+}
+
+function splitRelatedLinks(text: string): { title: string; relatedNotes?: string[] } {
+  const index = text.lastIndexOf(relatedMarker);
+  if (index < 0) return { title: text };
+  const tail = text.slice(index + relatedMarker.length).trim();
+  const links = wikiLinkContents(tail);
+  if (!links.length || !/^(?:\[\[[^\[\]\r\n]+\]\]\s*)+$/.test(tail)) return { title: text };
+  return { title: text.slice(0, index).trimEnd(), relatedNotes: links };
+}
 
 function clock(time: number): string {
   const date = new Date(time);
@@ -49,7 +68,7 @@ export function updateTimelineMarkdown(source: string, activity: NoteActivity[],
     const target = literal(item.path.replace(/\.md$/i, ""));
     const description = (isTask || item.kind === "Logged") && item.detail ? item.detail.replace(/[\r\n]/g, " ").replace(/<!--/g, "&lt;!--")
       : item.detail ? target + " · " + literal(item.detail) : target;
-    if (!body.includes(id)) append("- " + clock(item.time) + " · " + (item.kind === "Logged" && !item.path ? "" : item.kind + " · ") + description + " " + id);
+    if (!body.includes(id)) append("- " + clock(item.time) + " · " + (item.kind === "Logged" && !item.path ? "" : item.kind + " · ") + description + relatedSuffix(item.relatedNotes) + " " + id);
   }
   const oldCalendar = range(body);
   if (schedule !== undefined) {
@@ -109,7 +128,8 @@ export function parseTimelineRows(body: string, day: string): NoteActivity[] {
     const row = line.match(/^\s*[-*+]\s+(All day|\d{2}:\d{2})(?: to (\d{2}:\d{2}))?\s*·\s*(.*?)\s*$/);
     if (!row) continue;
     const marker = row[3].match(/\s*<!-- activity:(\d+):([^:]+):([^: ]*)(?::([^: ]+):(\d+))? -->\s*$/);
-    const visible = row[3].replace(/\s*<!-- activity:.*? -->\s*$/, "");
+    const text = row[3].replace(/\s*<!-- activity:.*? -->\s*$/, "");
+    const { title: visible, relatedNotes } = schedule ? { title: text } : splitRelatedLinks(text);
     const label = marker?.[2] === "Logged" && !marker[3] ? null : visible.match(/^(Created|Updated|Renamed|Checked|Completed|Reopened|Logged)\s*·\s*(.*)$/);
     let path = "", originalDetail: string | undefined;
     try { if (marker) { path = decodeURIComponent(marker[3]); if (marker[4]) originalDetail = decodeURIComponent(marker[4]); } } catch { /* Invalid marker is treated as a manual row. */ }
@@ -119,13 +139,13 @@ export function parseTimelineRows(body: string, day: string): NoteActivity[] {
     const endTime = row[2] ? new Date(day + "T" + row[2] + ":00").getTime() : undefined;
     result.push({ time, ...(endTime !== undefined && Number.isFinite(endTime) ? { endTime } : {}), path, kind: label ? (label[1] === "Completed" ? "Checked" : label[1] as NoteActivity["kind"]) : "Logged",
       detail: display, display: row[2] ? display + " · " + row[1] + " to " + row[2] : display,
-      originalDetail, sourceRow: schedule || row[1] === "All day" ? undefined : line, allDay: row[1] === "All day", label: label?.[1] === "Completed" ? "Checked" : label?.[1] ?? "" });
+      ...(relatedNotes ? { relatedNotes } : {}), originalDetail, sourceRow: schedule || row[1] === "All day" ? undefined : line, allDay: row[1] === "All day", label: label?.[1] === "Completed" ? "Checked" : label?.[1] ?? "" });
   }
   return result;
 }
 
 /** Replace exactly one unchanged row, retaining its activity identity and surrounding Markdown. */
-export function editTimelineRow(body: string, item: NoteActivity, title: string, timing: { time: number }): string {
+export function editTimelineRow(body: string, item: NoteActivity, title: string, timing: { time: number }, relatedNotes = item.relatedNotes): string {
   title = title.trim();
   if (!title || !item.sourceRow || /[\r\n]/.test(title)) throw new Error("Enter a single-line activity title.");
   const lines = body.split(/(\r?\n)/);
@@ -135,7 +155,7 @@ export function editTimelineRow(body: string, item: NoteActivity, title: string,
   const prefix = original.match(/^\s*[-*+]\s+/)?.[0] ?? "- ";
   const marker = original.match(/\s*<!-- activity:.*? -->\s*$/)?.[0] ?? "";
   const label = item.label ? item.label + " · " : "";
-  lines[matches[0]] = prefix + clock(timing.time) + " · " + label + title.replace(/<!--/g, "&lt;!--") + marker;
+  lines[matches[0]] = prefix + clock(timing.time) + " · " + label + title.replace(/<!--/g, "&lt;!--") + relatedSuffix(relatedNotes) + marker;
   return lines.join("");
 }
 

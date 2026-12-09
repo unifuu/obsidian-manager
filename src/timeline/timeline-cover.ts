@@ -1,14 +1,20 @@
 import { App, TFile } from "obsidian";
 import { noteCoverUrl } from "../cover-preview/cover-thumbnail";
+import { wikiLinkContents } from "./related-note-matches";
+
+function linkedActivityNote(app: App, link: string, sourcePath: string): TFile | null {
+  const target = link.split(/[|#]/, 1)[0].trim();
+  if (!target) return null;
+  const note = app.metadataCache.getFirstLinkpathDest(target, sourcePath);
+  return note instanceof TFile && note.extension === "md" ? note : null;
+}
 
 function activityNote(app: App, title: string, path: string, sourcePath: string): TFile | null {
   const direct = path ? app.vault.getAbstractFileByPath(path) : null;
   if (direct instanceof TFile && direct.extension === "md") return direct;
-  for (const match of title.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
-    const target = match[1].split("|")[0].split("#")[0].trim();
-    if (!target) continue;
-    const note = app.metadataCache.getFirstLinkpathDest(target, sourcePath);
-    if (note instanceof TFile && note.extension === "md") return note;
+  for (const link of wikiLinkContents(title)) {
+    const note = linkedActivityNote(app, link, sourcePath);
+    if (note) return note;
   }
   return null;
 }
@@ -41,9 +47,7 @@ function colorNoteCode(app: App, value: string, sourcePath: string): string | nu
     : null;
 }
 
-/** Resolve a linked note's direct color or a Colors-note choice to a valid CSS color. */
-export function timelineNoteColor(app: App, title: string, path: string, sourcePath: string): string | null {
-  const note = activityNote(app, title, path, sourcePath);
+function noteColor(app: App, note: TFile | null, sourcePath: string): string | null {
   if (!note) return null;
   const raw = app.metadataCache.getFileCache(note)?.frontmatter?.color;
   const choices = Array.isArray(raw) ? raw : [raw];
@@ -53,6 +57,19 @@ export function timelineNoteColor(app: App, title: string, path: string, sourceP
   }
   for (const choice of choices) {
     const color = validCssColor(choice);
+    if (color) return color;
+  }
+  return null;
+}
+
+/** Prefer the activity's primary note, then try attached notes in their saved order. */
+export function timelineNoteColor(
+  app: App, title: string, path: string, sourcePath: string, relatedNotes: readonly string[] = []
+): string | null {
+  const primaryColor = noteColor(app, activityNote(app, title, path, sourcePath), sourcePath);
+  if (primaryColor) return primaryColor;
+  for (const link of relatedNotes) {
+    const color = noteColor(app, linkedActivityNote(app, link, sourcePath), sourcePath);
     if (color) return color;
   }
   return null;

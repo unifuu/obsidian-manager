@@ -10,6 +10,9 @@ All notable changes to Obsidian Manager are documented in this file.
 - Moved embedded-image organizer routes into configurable plugin settings, with `🍵 Mindsets` as the default Mindset source folder.
 - Added a Daily Dashboard setting for the timeline folder, so renamed vault folders remain readable and writable.
 - Added deletion for logged timeline entries, half-hour edit controls, and wikilink suggestions in the timeline edit window.
+- Added optional related-note links for timeline entries. Confirm title or alias suggestions or choose a note manually while keeping the activity text readable.
+- Let timeline entries inherit the first valid color from their attached notes when the primary activity link has no color.
+- Automatically linked a leading `Play` to the `Playing` note when submitting a new Log entry.
 
 ## 0.1.19
 
