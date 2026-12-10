@@ -2,7 +2,7 @@ import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline } from "../timeline/note-timeline";
-import { attachRelatedNotesEditor } from "../timeline/related-notes-editor";
+import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { AppleSchedule } from "../timeline/calendar-timeline";
 import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
 import { isDailyNote } from "./activity";
@@ -17,13 +17,15 @@ class TodayView extends ItemView {
   private renderScope?: Component;
   private generation = 0;
   private draft = "";
-  private draftRelatedNotes: readonly string[] = [];
   private draftTiming?: { day: string; start: string };
   private sending = false;
   private selectedDay?: Date;
   private streamDay?: Date;
   private tab: "Today" | "Stream" | "Review" = "Today";
-  constructor(leaf: WorkspaceLeaf, private notes: NoteTimeline, private calendar: AppleSchedule, private getCoverField: () => string) { super(leaf); }
+  constructor(
+    leaf: WorkspaceLeaf, private notes: NoteTimeline, private calendar: AppleSchedule,
+    private getCoverField: () => string, private getTimelineColors: () => TimelineColorOptions
+  ) { super(leaf); }
   getViewType(): string { return VIEW_TYPE; }
   getDisplayText(): string { return "Today"; }
   getIcon(): string { return "calendar-check"; }
@@ -74,7 +76,7 @@ class TodayView extends ItemView {
       renderTimelineStream(this.app, root, scope, selected, now, this.notes, this.getCoverField, amount => {
         this.streamDay = shiftStreamDay(selected, amount);
         void this.refresh();
-      });
+      }, this.getTimelineColors);
       return;
     }
     if (this.tab !== "Today") {
@@ -112,7 +114,7 @@ class TodayView extends ItemView {
     setIcon(next, "chevron-right");
     next.onclick = () => shift(7);
     const timeline = root.createDiv();
-    renderDailyTimeline(this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField);
+    renderDailyTimeline(this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField, this.getTimelineColors);
     if (day <= localDay(now)) {
       const composer = root.createDiv({ cls: "manager-today-composer" });
       const captureHeader = composer.createDiv({ cls: "manager-today-section-header" });
@@ -125,8 +127,6 @@ class TodayView extends ItemView {
       input.oninput = () => { this.draft = input.value; };
       const sourcePath = this.notes.monthlyPath(day);
       const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, sourcePath, this.getCoverField);
-      const refreshRelatedNotes = attachRelatedNotesEditor(this.app, scope, input, captureBox, sourcePath,
-        () => this.draftRelatedNotes, links => { this.draftRelatedNotes = links; });
       const controls = captureBox.createDiv({ cls: "manager-today-actions" });
       const timingButton = controls.createEl("button", { attr: { title: "Choose activity time", "aria-label": "Choose activity time", "aria-expanded": "false" } });
       setIcon(timingButton, "clock");
@@ -186,15 +186,10 @@ class TodayView extends ItemView {
         this.sending = true;
         save.disabled = true;
         input.disabled = true;
-        const relatedNotes = this.draftRelatedNotes;
-        refreshRelatedNotes();
         timingButton.disabled = start.disabled = earlier.disabled = later.disabled = true;
         try {
-          await this.notes.jot(text, selection, relatedNotes);
-          if (this.draft === input.value && this.draftRelatedNotes === relatedNotes) {
-            this.draft = "";
-            this.draftRelatedNotes = [];
-          }
+          await this.notes.jot(text, selection);
+          if (this.draft === input.value) this.draft = "";
           if (generation === this.generation) {
             input.value = "";
             timed = !isToday;
@@ -207,7 +202,6 @@ class TodayView extends ItemView {
         finally {
           this.sending = false;
           save.disabled = input.disabled = timingButton.disabled = start.disabled = earlier.disabled = later.disabled = false;
-          if (generation === this.generation) refreshRelatedNotes();
         }
       };
       save.onclick = () => void submit();
@@ -384,10 +378,13 @@ class TodayView extends ItemView {
   }
 }
 
-export function registerTodayView(plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string): void {
+export function registerTodayView(
+  plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string,
+  getTimelineColors: () => TimelineColorOptions
+): void {
   const notes = new NoteTimeline(plugin, getTimelineFolder);
   const calendar = new AppleSchedule(plugin);
-  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField));
+  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField, getTimelineColors));
   const open = async () => {
     const existing = plugin.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     const leaf = existing ?? plugin.app.workspace.getLeaf(true);

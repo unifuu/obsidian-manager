@@ -8,6 +8,32 @@ export interface PsnGame {
   lastPlayed?: string;
 }
 
+export type GameSyncService = "psn" | "steam" | "nintendo";
+
+interface SyncServiceConfig {
+  label: string;
+  idProperty: string;
+  hoursProperty: string;
+  lastPlayedProperty: string;
+  syncedProperty: string;
+  platform: RegExp;
+}
+
+const SYNC_SERVICES: Record<GameSyncService, SyncServiceConfig> = {
+  psn: {
+    label: "PSN", idProperty: "psn_id", hoursProperty: "playtime", lastPlayedProperty: "last_played", syncedProperty: "synced",
+    platform: /playstation|^ps[345]$|^psp$|^ps vita$/i
+  },
+  steam: {
+    label: "Steam", idProperty: "steam_id", hoursProperty: "steam_playtime", lastPlayedProperty: "steam_last_played", syncedProperty: "steam_synced",
+    platform: /steam|windows|^pc$|mac|linux/i
+  },
+  nintendo: {
+    label: "Nintendo", idProperty: "nintendo_id", hoursProperty: "nintendo_playtime", lastPlayedProperty: "nintendo_last_played", syncedProperty: "nintendo_synced",
+    platform: /nintendo|switch|wii|3ds|^ds$/i
+  }
+};
+
 export interface GameNote {
   path: string;
   title: string;
@@ -49,20 +75,20 @@ export function normalizeTitle(title: string): string {
     .replace(/[\p{P}\p{Z}]+/gu, " ").trim();
 }
 
-function noteId(note: GameNote): string {
-  const value = note.properties.psn_id;
+function noteId(note: GameNote, config: SyncServiceConfig): string {
+  const value = note.properties[config.idProperty];
   return typeof value === "string" ? value.trim().toUpperCase() : "";
 }
 
-function hasId(note: GameNote): boolean {
-  const value = note.properties.psn_id;
+function hasId(note: GameNote, config: SyncServiceConfig): boolean {
+  const value = note.properties[config.idProperty];
   return value !== undefined && value !== null && value !== "";
 }
 
-function eligible(note: GameNote): boolean {
+function eligible(note: GameNote, config: SyncServiceConfig): boolean {
   if (!isGameNote(note.properties)) return false;
   const platforms = strings(note.properties.platform);
-  return platforms.length === 0 || platforms.some((p) => /playstation|^ps[345]$|^psp$|^ps vita$/i.test(p));
+  return platforms.length === 0 || platforms.some((platform) => config.platform.test(platform));
 }
 
 function titles(note: GameNote): string[] {
@@ -71,27 +97,37 @@ function titles(note: GameNote): string[] {
 }
 
 export function makePatch(game: PsnGame, properties: Frontmatter, date: string): SyncPatch {
-  const patch: SyncPatch = { psn_id: game.id };
-  if (game.hours !== undefined) patch.playtime = game.hours;
-  if (game.lastPlayed !== undefined) patch.last_played = game.lastPlayed;
-  patch.synced = date;
+  return makeServicePatch("psn", game, properties, date);
+}
+
+export function makeServicePatch(service: GameSyncService, game: PsnGame, properties: Frontmatter, date: string): SyncPatch {
+  const config = SYNC_SERVICES[service];
+  const patch: SyncPatch = { [config.idProperty]: game.id };
+  if (game.hours !== undefined) patch[config.hoursProperty] = game.hours;
+  if (game.lastPlayed !== undefined) patch[config.lastPlayedProperty] = game.lastPlayed;
+  patch[config.syncedProperty] = date;
   return Object.fromEntries(Object.entries(patch).filter(([key, value]) => properties[key] !== value));
 }
 
 export function matchGames(games: PsnGame[], notes: GameNote[], date: string): SyncMatch[] {
+  return matchServiceGames("psn", games, notes, date);
+}
+
+export function matchServiceGames(service: GameSyncService, games: PsnGame[], notes: GameNote[], date: string): SyncMatch[] {
+  const config = SYNC_SERVICES[service];
   const candidates = notes.filter((note) => isGameNote(note.properties));
   const results: SyncMatch[] = games.map((game) => {
     const id = game.id.toUpperCase();
-    const ids = candidates.filter((note) => noteId(note) === id);
-    if (ids.length > 1) return { game, reason: "Duplicate PSN ID in game notes" };
+    const ids = candidates.filter((note) => noteId(note, config) === id);
+    if (ids.length > 1) return { game, reason: `Duplicate ${config.label} ID in game notes` };
     const names = new Set([game.title, ...game.aliases].map(normalizeTitle).filter(Boolean));
-    const matches = ids.length ? ids : candidates.filter((note) => eligible(note) && !hasId(note)
+    const matches = ids.length ? ids : candidates.filter((note) => eligible(note, config) && !hasId(note, config)
       && titles(note).some((name) => names.has(name)));
     if (matches.length !== 1) return { game, reason: matches.length ? "Ambiguous title" : "No matching note" };
     const note = matches[0];
-    return { game, note, reason: ids.length ? "PSN ID" : "Exact title or alias", patch: makePatch(game, note.properties, date) };
+    return { game, note, reason: ids.length ? `${config.label} ID` : "Exact title or alias", patch: makeServicePatch(service, game, note.properties, date) };
   });
-  // A note may match multiple PSN editions. Explicit IDs win; otherwise skip all.
+  // A note may match multiple external editions. Explicit IDs win; otherwise skip all.
   const targets = new Map<string, SyncMatch[]>();
   for (const result of results) if (result.note) {
     const group = targets.get(result.note.path) ?? [];
@@ -99,11 +135,11 @@ export function matchGames(games: PsnGame[], notes: GameNote[], date: string): S
     targets.set(result.note.path, group);
   }
   for (const group of targets.values()) if (group.length > 1) {
-    const explicit = group.filter((result) => result.reason === "PSN ID");
+    const explicit = group.filter((result) => result.reason === `${config.label} ID`);
     for (const result of group) if (explicit.length !== 1 || result !== explicit[0]) {
       result.note = undefined;
       result.patch = undefined;
-      result.reason = "Multiple PSN editions match the same note";
+      result.reason = `Multiple ${config.label} editions match the same note`;
     }
   }
   return results;
@@ -116,12 +152,12 @@ export function localDate(date: Date): string {
 
 // Compare only identity and managed fields. Unrelated edits remain untouched.
 export function canApplyPatch(before: Frontmatter, current: Frontmatter): boolean {
-  return ["type", "title", "aliases", "platform", "psn_id", "playtime", "last_played", "synced"]
+  return ["type", "title", "aliases", "platform", "psn_id", "playtime", "last_played", "synced", "steam_id", "steam_playtime", "steam_last_played", "steam_synced", "nintendo_id", "nintendo_playtime", "nintendo_last_played", "nintendo_synced"]
     .every((key) => JSON.stringify(before[key]) === JSON.stringify(current[key]));
 }
 
 export function applyPatch(properties: Frontmatter, patch: SyncPatch): void {
-  for (const key of ["psn_id", "playtime", "last_played", "synced"]) {
+  for (const key of ["psn_id", "playtime", "last_played", "synced", "steam_id", "steam_playtime", "steam_last_played", "steam_synced", "nintendo_id", "nintendo_playtime", "nintendo_last_played", "nintendo_synced"]) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) properties[key] = patch[key];
   }
 }

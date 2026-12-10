@@ -27,6 +27,8 @@ interface LibraryActions {
   openProgress: (file: TFile) => void;
   canSync: () => boolean;
   sync: () => void;
+  syncSteam: () => void;
+  importNintendo: () => void;
 }
 
 function sectionFolder(app: App, rawFolder: string): TFolder | null {
@@ -126,13 +128,22 @@ class GameLibraryView extends ItemView {
 
   private renderHeaderActions(): void {
     this.headerActions.empty();
-    if (this.kind === "game" && this.actions.canSync()) {
-      const sync = this.headerActions.createEl("button", { text: "Sync PSN", cls: "mod-cta" });
-      sync.addEventListener("click", () => this.actions.sync());
+    const syncsPsn = this.actions.canSync();
+    if (this.kind === "game") {
+      if (syncsPsn) {
+        const steam = this.headerActions.createEl("button", { text: "Sync Steam" });
+        steam.addEventListener("click", () => this.actions.syncSteam());
+      }
+      const nintendo = this.headerActions.createEl("button", { text: "Import Nintendo" });
+      nintendo.addEventListener("click", () => this.actions.importNintendo());
     }
-    const reload = this.headerActions.createEl("button", { attr: { "aria-label": "Refresh library", title: "Refresh library" } });
+    const refreshLabel = syncsPsn ? "Refresh library and PlayStation data" : "Refresh library";
+    const reload = this.headerActions.createEl("button", { attr: { "aria-label": refreshLabel, title: refreshLabel } });
     setIcon(reload, "refresh-cw");
-    reload.addEventListener("click", () => this.reload());
+    reload.addEventListener("click", () => {
+      if (syncsPsn) this.actions.sync();
+      this.reload();
+    });
   }
 
   private folderPaths(kind: MediaKind): string[] {

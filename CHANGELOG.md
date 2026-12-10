@@ -7,12 +7,21 @@ All notable changes to Obsidian Manager are documented in this file.
 - Redesigned the Media Library with a compact Daily dashboard-inspired layout, denser responsive cover grids, and smaller cards that keep media details available.
 - Allowed games without chapter data to open the progress panel, including status suspension, and restored support for manual chapter totals.
 - Routed root-level Dev notes with `type: [[💻]]` or `type: dev` into `💻 Devs` before question and noun fallbacks.
-- Moved embedded-image organizer routes into configurable plugin settings, with `🍵 Mindsets` as the default Mindset source folder.
+- Moved embedded-image organizer routes into `config/organizer-rules.json`, where each vault configures its own source and destination folders.
 - Added a Daily Dashboard setting for the timeline folder, so renamed vault folders remain readable and writable.
 - Added deletion for logged timeline entries, half-hour edit controls, and wikilink suggestions in the timeline edit window.
-- Added optional related-note links for timeline entries. Confirm title or alias suggestions or choose a note manually while keeping the activity text readable.
+- Added optional related-note links in the timeline editor. Log supports inline wikilinks.
 - Let timeline entries inherit the first valid color from their attached notes when the primary activity link has no color.
-- Automatically linked a leading `Play` to the `Playing` note when submitting a new Log entry.
+- Added configurable timeline colors for linked notes by folder, with subfolder inheritance and per-note overrides.
+- Moved repeatable settings rules into separate pages with an add button and a top-left back arrow.
+- Added a vault-local Colors folder setting and searchable folder and color-note suggestions. Unrelated settings saves preserve saved timeline color settings.
+- Moved the Media Library's game, movie, anime, and book folder controls into a Media folders subpage while retaining their existing saved values.
+- Added a vault-folder picker to every folder-path setting, including media folders, timeline storage, organizer rules, and root-note destinations.
+- Made the Media Library refresh button fetch current PlayStation play data on supported desktop versions, while retaining the review step before any note updates.
+- Added Steam game synchronization with SecretStorage-protected API keys and a local Nintendo Switch play-history JSON import. Both preserve other platform playtime and require review before changing existing notes.
+- Moved catalog API credentials and PlayStation or Steam authentication controls into dedicated settings subpages.
+- Fixed clipped timestamps in the Yesterday and Tomorrow columns of the three-day Timeline view.
+- Added a search field to Manager settings that filters matching sections, controls, and help text.
 
 ## 0.1.19
 

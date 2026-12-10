@@ -1,7 +1,10 @@
 import { App, ButtonComponent, getFrontMatterInfo, Modal, normalizePath, Notice, parseYaml, Platform, Plugin, SecretComponent, Setting, TFile, TFolder } from "obsidian";
-import { desktopRequest } from "./desktop-http";
-import { applyPatch, canApplyPatch, Frontmatter, GameNote, isGameNote, localDate, matchGames, SyncMatch } from "./matching";
+import { desktopRequest, steamRequest } from "./desktop-http";
+import { applyPatch, canApplyPatch, Frontmatter, GameNote, GameSyncService, isGameNote, localDate, matchServiceGames, PsnGame, SyncMatch } from "./matching";
+import { parseNintendoImport } from "./nintendo";
 import { PlayStationProvider } from "./playstation";
+import { SteamProvider } from "./steam";
+import { addVaultFolderSuggest } from "../settings/settings-input-suggest";
 
 export interface GameLibrarySettings {
   psnGameFolder: string;
@@ -10,6 +13,8 @@ export interface GameLibrarySettings {
   bookLibraryFolder: string;
   psnNpssoSecretId: string;
   psnClientSecretId: string;
+  steamId: string;
+  steamApiKeySecretId: string;
 }
 
 export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
@@ -18,33 +23,32 @@ export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
   animeLibraryFolder: "Animes",
   bookLibraryFolder: "Books",
   psnNpssoSecretId: "",
-  psnClientSecretId: ""
+  psnClientSecretId: "",
+  steamId: "",
+  steamApiKeySecretId: ""
 };
 
 export function normalizeGameLibrarySettings(input: Partial<GameLibrarySettings>): GameLibrarySettings {
   const read = (key: keyof GameLibrarySettings, fallback: string) => typeof input[key] === "string" ? input[key]!.trim() : fallback;
-  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", "") };
+  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", "") };
 }
 
 function supported(app: App): boolean {
   return Platform.isDesktopApp && !!app.secretStorage && typeof SecretComponent !== "undefined";
 }
 
-export function renderGameLibrarySettings(container: HTMLElement, app: App, settings: GameLibrarySettings, save: () => Promise<void>): void {
-  new Setting(container).setName("Game notes folder").setDesc("The library panel and PSN sync only consider game notes inside this vault-relative folder.")
-    .addText((text) => text.setValue(settings.psnGameFolder).onChange(async (value) => {
-      settings.psnGameFolder = value.trim(); await save();
-    }));
-  for (const [key, name] of [["movieLibraryFolder", "Movie"], ["animeLibraryFolder", "Anime"], ["bookLibraryFolder", "Book"]] as const) {
-    new Setting(container).setName(`${name} notes folder`).setDesc("Vault-relative folder, including subfolders. The library also recognizes the conventional emoji-prefixed folder when the default folder is missing.")
-      .addText((text) => text.setValue(settings[key]).onChange(async (value) => {
-        settings[key] = value.trim(); await save();
-      }));
-  }
+export function renderGameLibrarySettings(container: HTMLElement): void {
+  container.createEl("h3", { text: "Nintendo Switch manual import" });
+  container.createEl("p", { cls: "setting-item-description", text: "Use the Media Library: Import Nintendo play history command to preview a JSON export. Nintendo credentials are never requested or stored." });
+}
+
+/** Renders credentials separately from normal Media Library settings. */
+export function renderGameLibraryCredentialSettings(container: HTMLElement, app: App, settings: GameLibrarySettings, save: () => Promise<void>): void {
   if (!supported(app)) {
-    container.createEl("p", { text: "PlayStation synchronization requires Obsidian desktop 1.11.4 or later. The media library panel remains available on mobile and older versions." });
+    container.createEl("p", { text: "PlayStation and Steam synchronization require Obsidian desktop 1.11.4 or later." });
     return;
   }
+  container.createEl("h3", { text: "PlayStation synchronization" });
   container.createEl("p", { text: "Sync played PlayStation titles into existing game notes. This optional integration uses unofficial PSN endpoints." });
   const help = container.createEl("p", { cls: "setting-item-description" });
   help.appendText("Sign in to PlayStation in your browser, then open the ");
@@ -62,6 +66,38 @@ export function renderGameLibrarySettings(container: HTMLElement, app: App, sett
   reference.appendText("OAuth client reference: ");
   reference.createEl("a", { text: "Community PSN client implementation", href: "https://github.com/Tustin/psn-php/blob/master/src/Client.php" });
   reference.appendText(". Use the mobile app's Basic authorization value, not your PSN password. To disconnect, clear your selected secret references or remove the secrets from Obsidian's secret settings.");
+  container.createEl("h3", { text: "Steam synchronization" });
+  container.createEl("p", { cls: "setting-item-description", text: "Sync owned Steam games and playtime into existing game notes. Steam game details must be visible to your API key." });
+  new Setting(container).setName("SteamID64").setDesc("Your 17-digit Steam account ID. This identifier is saved in plugin data.")
+    .addText((text) => text.setPlaceholder("7656119…").setValue(settings.steamId).onChange(async (value) => {
+      settings.steamId = value.trim(); await save();
+    }));
+  new Setting(container).setName("Steam Web API key").setDesc("Select a local Obsidian secret containing your Steam Web API key. The key is not saved in plugin data or notes.")
+    .addComponent((el) => new SecretComponent(app, el).setValue(settings.steamApiKeySecretId).onChange(async (value) => {
+      settings.steamApiKeySecretId = value ?? ""; await save();
+    }));
+  const steamHelp = container.createEl("p", { cls: "setting-item-description" });
+  steamHelp.appendText("Create a key at ");
+  steamHelp.createEl("a", { text: "Steam Web API Key", href: "https://steamcommunity.com/dev/apikey" });
+  steamHelp.appendText(" and store it in Obsidian SecretStorage. Enter your SteamID64, not a profile name.");
+}
+
+/** Renders folder controls separately so their existing saved keys are retained while settings use subpages. */
+export function renderMediaLibraryFolderSettings(container: HTMLElement, app: App, settings: GameLibrarySettings, save: () => Promise<void>): void {
+  new Setting(container).setName("Game notes folder").setDesc("The library panel and game synchronizations only consider notes inside this vault-relative folder.")
+    .addText((text) => {
+      const update = async (value: string) => { settings.psnGameFolder = value.trim(); await save(); };
+      text.setPlaceholder("Choose a vault folder").setValue(settings.psnGameFolder).onChange(update);
+      addVaultFolderSuggest(app, text, value => void update(value));
+    });
+  for (const [key, name] of [["movieLibraryFolder", "Movie"], ["animeLibraryFolder", "Anime"], ["bookLibraryFolder", "Book"]] as const) {
+    new Setting(container).setName(`${name} notes folder`).setDesc("Vault-relative folder, including subfolders. The library also recognizes the conventional emoji-prefixed folder when the default folder is missing.")
+      .addText((text) => {
+        const update = async (value: string) => { settings[key] = value.trim(); await save(); };
+        text.setPlaceholder("Choose a vault folder").setValue(settings[key]).onChange(update);
+        addVaultFolderSuggest(app, text, value => void update(value));
+      });
+  }
 }
 
 async function readProperties(app: App, file: TFile): Promise<Frontmatter> {
@@ -99,16 +135,20 @@ function displayValue(value: unknown): string {
 
 class SyncPreview extends Modal {
   private applying = false;
+  private completed = false;
   private selected = new Set<SyncMatch>();
 
-  constructor(app: App, private matches: SyncMatch[], private apply: (matches: SyncMatch[]) => Promise<void>, private onDone: () => void) {
+  constructor(
+    app: App, private sourceLabel: string, private idProperty: string, private matches: SyncMatch[],
+    private apply: (matches: SyncMatch[]) => Promise<void>, private onDone: () => void
+  ) {
     super(app);
     for (const match of matches) if (match.note && Object.keys(match.patch ?? {}).length) this.selected.add(match);
   }
 
   onOpen(): void {
     this.modalEl.addClass("manager-psn-sync-modal");
-    this.titleEl.setText("PlayStation sync preview");
+    this.titleEl.setText(`${this.sourceLabel} sync preview`);
     const matched = this.matches.filter((match) => match.note).length;
     this.contentEl.createEl("p", { text: `${this.matches.length} played titles · ${matched} matched · ${this.matches.length - matched} unmatched or ambiguous` });
     this.contentEl.createEl("p", { text: "Review the proposed changes below. Only selected existing notes will be updated; no notes will be created or deleted." });
@@ -134,7 +174,7 @@ class SyncPreview extends Modal {
         const changes = item.createEl("ul");
         for (const [key, value] of Object.entries(match.patch!)) changes.createEl("li", { text: `${key}: ${displayValue(match.note.properties[key])} → ${displayValue(value)}` });
       } else {
-        item.createEl("p", { cls: "setting-item-description", text: match.note ? `${match.note.path}: already up to date` : `${match.reason}. Set the correct note's psn_id to this ID and sync again if needed.` });
+        item.createEl("p", { cls: "setting-item-description", text: match.note ? `${match.note.path}: already up to date` : `${match.reason}. Set the correct note's ${this.idProperty} to this ID and sync again if needed.` });
       }
     }
     const actions = new Setting(this.contentEl);
@@ -144,15 +184,41 @@ class SyncPreview extends Modal {
         if (!this.selected.size || this.applying) return;
         this.applying = true;
         updateCount();
-        try { await this.apply([...this.selected]); } catch { new Notice("PlayStation sync could not finish. Reopen the preview to retry."); }
-        finally { this.applying = false; this.onDone(); this.close(); }
+        try { await this.apply([...this.selected]); } catch { new Notice(`${this.sourceLabel} sync could not finish. Reopen the preview to retry.`); }
+        finally { this.applying = false; this.close(); }
       });
     });
     actions.addButton((button) => button.setButtonText("Cancel").onClick(() => { if (!this.applying) this.close(); }));
     updateCount();
   }
 
-  onClose(): void { this.contentEl.empty(); if (!this.applying) this.onDone(); }
+  onClose(): void {
+    this.contentEl.empty();
+    if (!this.applying && !this.completed) { this.completed = true; this.onDone(); }
+  }
+}
+
+class NintendoImportModal extends Modal {
+  constructor(app: App, private importGames: (games: PsnGame[]) => void) { super(app); }
+
+  onOpen(): void {
+    this.titleEl.setText("Import Nintendo play history");
+    this.contentEl.createEl("p", { text: "Paste a JSON export from Nintendo Store or Switch activity. Nothing is sent to Nintendo; you will review matched note changes before applying them." });
+    this.contentEl.createEl("pre", { text: '{\n  "games": [\n    { "title": "Example Game", "playtime_hours": 42.5, "last_played": "2026-12-10" }\n  ]\n}' });
+    const input = this.contentEl.createEl("textarea", { attr: { rows: "12", placeholder: "Paste Nintendo play-history JSON", "aria-label": "Nintendo play-history JSON" } });
+    const actions = new Setting(this.contentEl);
+    actions.addButton(button => button.setButtonText("Preview import").setCta().onClick(() => {
+      try {
+        this.importGames(parseNintendoImport(input.value));
+        this.close();
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : "Nintendo import could not be read.");
+      }
+    }));
+    actions.addButton(button => button.setButtonText("Cancel").onClick(() => this.close()));
+  }
+
+  onClose(): void { this.contentEl.empty(); }
 }
 
 export class GameLibrarySync {
@@ -162,56 +228,108 @@ export class GameLibrarySync {
   register(plugin: Plugin): void {
     plugin.addCommand({ id: "game-library-sync-playstation", name: "Game Library: Sync PlayStation games", checkCallback: (checking) => {
       if (!supported(this.app)) return false;
-      if (!checking) void this.sync();
+      if (!checking) void this.syncPlayStation();
       return true;
+    } });
+    plugin.addCommand({ id: "game-library-sync-steam", name: "Media Library: Sync Steam games", checkCallback: (checking) => {
+      if (!supported(this.app)) return false;
+      if (!checking) void this.syncSteam();
+      return true;
+    } });
+    plugin.addCommand({ id: "game-library-import-nintendo", name: "Media Library: Import Nintendo play history", callback: () => {
+      this.importNintendo();
     } });
   }
 
   canSync(): boolean { return supported(this.app); }
 
-  async sync(): Promise<void> {
-    if (!this.canSync()) { new Notice("PlayStation synchronization is not available on this device."); return; }
-    if (this.busy) { new Notice("A PlayStation sync is already in progress."); return; }
-    this.busy = true;
-    const notice = new Notice("Fetching PlayStation games…", 0);
-    let previewOpened = false;
-    try {
-      const settings = { ...this.getSettings() };
+  async sync(): Promise<void> { await this.syncPlayStation(); }
+
+  async syncPlayStation(): Promise<void> {
+    await this.runRemoteSync("psn", "PlayStation", async (settings) => {
       const npsso = settings.psnNpssoSecretId ? this.app.secretStorage.getSecret(settings.psnNpssoSecretId)?.trim() : undefined;
       const secret = settings.psnClientSecretId ? this.app.secretStorage.getSecret(settings.psnClientSecretId)?.trim() : undefined;
       if (!npsso || !secret) throw new Error("Configure both PlayStation secrets in Media Library settings.");
-      const notes = await scopedNotes(this.app, settings.psnGameFolder);
       const provider = new PlayStationProvider(desktopRequest);
-      const accessToken = await provider.authenticate(npsso, secret);
-      const games = await provider.fetchLibrary(accessToken);
-      const matches = matchGames(games, notes, localDate(new Date()));
+      return provider.fetchLibrary(await provider.authenticate(npsso, secret));
+    });
+  }
+
+  async syncSteam(): Promise<void> {
+    await this.runRemoteSync("steam", "Steam", async (settings) => {
+      const apiKey = settings.steamApiKeySecretId ? this.app.secretStorage.getSecret(settings.steamApiKeySecretId)?.trim() : undefined;
+      if (!apiKey) throw new Error("Configure a Steam Web API key in Media Library settings.");
+      return new SteamProvider(steamRequest).fetchLibrary(apiKey, settings.steamId);
+    });
+  }
+
+  importNintendo(): void {
+    new NintendoImportModal(this.app, games => { void this.previewNintendo(games); }).open();
+  }
+
+  private async runRemoteSync(
+    service: Exclude<GameSyncService, "nintendo">, label: string, load: (settings: GameLibrarySettings) => Promise<PsnGame[]>
+  ): Promise<void> {
+    if (!supported(this.app)) { new Notice(`${label} synchronization is not available on this device.`); return; }
+    if (this.busy) { new Notice("A game-library sync is already in progress."); return; }
+    this.busy = true;
+    const notice = new Notice(`Fetching ${label} games…`, 0);
+    let previewOpened = false;
+    try {
+      const settings = { ...this.getSettings() };
+      const games = await load(settings);
+      const notes = await scopedNotes(this.app, settings.psnGameFolder);
       notice.hide();
-      new SyncPreview(this.app, matches, async (selected) => {
-        let applied = 0, skipped = 0, failed = 0;
-        // Re-evaluate matching across the folder in case an ID or title changed since preview.
-        const fresh = matchGames(games, await scopedNotes(this.app, settings.psnGameFolder), localDate(new Date()));
-        const byId = new Map(fresh.map((match) => [match.game.id, match]));
-        for (const match of selected) {
-          const note = match.note;
-          if (!note || !match.patch || byId.get(match.game.id)?.note?.path !== note.path) { skipped++; continue; }
-          const file = this.app.vault.getAbstractFileByPath(note.path);
-          if (!(file instanceof TFile)) { skipped++; continue; }
-          try {
-            await this.app.fileManager.processFrontMatter(file, (properties: Frontmatter) => {
-              if (!canApplyPatch(note.properties, properties)) throw new Error("Note changed since preview.");
-              applyPatch(properties, match.patch!);
-            });
-            applied++;
-          } catch { failed++; }
-        }
-        new Notice(`PlayStation sync: ${applied} updated, ${skipped} skipped, ${failed} failed.`, 8000);
-      }, () => { this.busy = false; }).open();
+      this.openPreview(service, label, games, notes, settings);
       previewOpened = true;
     } catch (error) {
-      new Notice(error instanceof Error ? error.message : "PlayStation sync failed.", 8000);
+      new Notice(error instanceof Error ? error.message : `${label} sync failed.`, 8000);
     } finally {
       notice.hide();
       if (!previewOpened) this.busy = false;
     }
+  }
+
+  private async previewNintendo(games: PsnGame[]): Promise<void> {
+    if (this.busy) { new Notice("A game-library sync is already in progress."); return; }
+    this.busy = true;
+    let previewOpened = false;
+    try {
+      const settings = { ...this.getSettings() };
+      this.openPreview("nintendo", "Nintendo", games, await scopedNotes(this.app, settings.psnGameFolder), settings);
+      previewOpened = true;
+    } catch (error) {
+      new Notice(error instanceof Error ? error.message : "Nintendo import failed.", 8000);
+    } finally {
+      if (!previewOpened) this.busy = false;
+    }
+  }
+
+  private openPreview(service: GameSyncService, label: string, games: PsnGame[], notes: GameNote[], settings: GameLibrarySettings): void {
+    const ids: Record<GameSyncService, string> = { psn: "psn_id", steam: "steam_id", nintendo: "nintendo_id" };
+    const matches = matchServiceGames(service, games, notes, localDate(new Date()));
+    new SyncPreview(this.app, label, ids[service], matches, selected => this.applyMatches(service, label, games, settings, selected), () => { this.busy = false; }).open();
+  }
+
+  private async applyMatches(
+    service: GameSyncService, label: string, games: PsnGame[], settings: GameLibrarySettings, selected: SyncMatch[]
+  ): Promise<void> {
+    let applied = 0, skipped = 0, failed = 0;
+    const fresh = matchServiceGames(service, games, await scopedNotes(this.app, settings.psnGameFolder), localDate(new Date()));
+    const byId = new Map(fresh.map((match) => [match.game.id.toUpperCase(), match]));
+    for (const match of selected) {
+      const note = match.note;
+      if (!note || !match.patch || byId.get(match.game.id.toUpperCase())?.note?.path !== note.path) { skipped++; continue; }
+      const file = this.app.vault.getAbstractFileByPath(note.path);
+      if (!(file instanceof TFile)) { skipped++; continue; }
+      try {
+        await this.app.fileManager.processFrontMatter(file, (properties: Frontmatter) => {
+          if (!canApplyPatch(note.properties, properties)) throw new Error("Note changed since preview.");
+          applyPatch(properties, match.patch!);
+        });
+        applied++;
+      } catch { failed++; }
+    }
+    new Notice(`${label} sync: ${applied} updated, ${skipped} skipped, ${failed} failed.`, 8000);
   }
 }

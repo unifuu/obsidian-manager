@@ -1,14 +1,15 @@
 import type { HttpRequest } from "./playstation";
 
 // A desktop-only TLS transport. Never follow redirects or forward auth headers.
-export const desktopRequest: HttpRequest = async (url, method, headers, body) => {
+function requestTo(allowedHosts: readonly string[], service: string): HttpRequest {
+  return async (url, method, headers, body) => {
   const target = new URL(url);
-  if (target.protocol !== "https:" || !["ca.account.sony.com", "m.np.playstation.com"].includes(target.hostname)) {
-    throw new Error("Unexpected PSN endpoint.");
+  if (target.protocol !== "https:" || !allowedHosts.includes(target.hostname)) {
+    throw new Error(`Unexpected ${service} endpoint.`);
   }
   const https = require("https") as typeof import("https");
   return new Promise((resolve, reject) => {
-    const fail = () => reject(new Error("Could not connect to PSN. Check your network and try again."));
+    const fail = () => reject(new Error(`Could not connect to ${service}. Check your network and try again.`));
     const request = https.request(target, {
       method,
       headers: { Accept: "application/json", ...headers, ...(body ? { "Content-Length": Buffer.byteLength(body) } : {}) }
@@ -28,4 +29,8 @@ export const desktopRequest: HttpRequest = async (url, method, headers, body) =>
     request.on("error", fail);
     request.end(body);
   });
-};
+  };
+}
+
+export const desktopRequest = requestTo(["ca.account.sony.com", "m.np.playstation.com"], "PSN");
+export const steamRequest = requestTo(["api.steampowered.com"], "Steam");

@@ -146,11 +146,12 @@ The monthly Markdown notes in the configured **Settings → Daily Dashboard → 
 - Click the timeline dot to edit an activity title or time. Times use 24-hour HH:mm notation in the dashboard and Log. Apple Calendar snapshots remain managed by calendar refresh.
 - Timeline edit windows provide −/+ 30-minute time controls and `[[` note suggestions. Logged entries also provide a delete action; other timeline sources remain read-only.
 - Timeline entries display as compact, single-time activities. Existing Markdown ranges are preserved but shown at their starting time.
-- The timeline line and dot use the activity's linked note color when available. For a plain-text activity, attach a note with **Link note** or a suggestion. The first attached note with a valid `color` supplies the color when the primary link has none. Set the note's `color` to a CSS value such as `"#0088FF"`, or choose a note under `Colors/` with a valid `code` property. Quote hex values in YAML because `#` starts a comment. Color changes update the open dashboard immediately.
+- The three-day Timeline view reserves space for complete `HH:mm` timestamps in every day column, including yesterday and tomorrow.
+- The timeline line and dot use the activity's linked note color when available. Set the note's `color` to a CSS value such as `"#0088FF"`, or choose a color note with a valid `code` property. Quote hex values in YAML because `#` starts a comment. Note color changes update the open dashboard immediately. If the primary link has no color, the first attached note with a color supplies it.
+- Under **Settings → Manager → Daily Dashboard → Folder colors**, choose your **Colors folder** first. The folder fields suggest vault folders, and the color field suggests Markdown notes from the selected Colors folder and its subfolders. Color notes use their `code` property. You can also enter a CSS color. The rule applies to linked notes in the chosen folder and its subfolders. A note's own `color` wins, followed by the closest folder rule with a valid color. The Colors folder and rules are saved in the vault's local plugin settings. Refresh the dashboard after editing folder rules.
 - Wikilinks in timeline activity titles are clickable internal links with their brackets hidden. Link aliases and heading or block references are supported; editing retains the original Markdown syntax.
-- Write a normal sentence in Log or the timeline editor to see suggestions based on note titles and aliases. Choose a suggestion, or use **Link note** to search for another note. Selected links appear separately beneath the activity, can be removed in the editor, and are saved as Markdown wikilinks for backlinks. Type `[[` to insert an inline link instead.
+- Open the timeline editor to attach a related note. Choose a suggestion based on the activity text or use **Link note** to search. Attached notes appear beneath the activity and are saved as Markdown wikilinks for backlinks. Type `[[` in Log or the editor to insert an inline link.
 - Log saves a timestamped entry in the monthly note. Backdated entries are stored as `13:00 · Example activity` under the selected date. The text and wikilinks are retained.
-- When you submit `Play Example Game` in Log, the leading word links to an existing note named `Playing` and still displays as `Play`. Its `color` can color the timeline entry. If the note is missing, Log saves the text as entered.
 - Task checkbox changes do not create, remove, or alter timeline entries. Log is currently the only automatic timeline capture rule.
 - Manual additions, edits, or deletions of timestamped Markdown entries refresh the dashboard automatically.
 - Legacy JSONL data is imported for dates missing from Markdown and retired with a `.migrated` suffix. Existing Markdown dates take precedence. New JSONL files are not created.
@@ -217,7 +218,8 @@ The compact dashboard-inspired layout uses small cover cards, dense responsive g
 - Completed items are sorted by finished date, newest first, and grouped by month in the grid.
 - Games provide Grid and Showcase views. Showcase displays completed games ordered by finished date, newest first.
 - Showcase uses covers in a carousel, with swipe, drag, keyboard, button, and slider controls. It automatically advances every five seconds, loops, and respects reduced-motion preferences.
-- PSN synchronization is available on supported desktop versions.
+- On supported desktop versions, the Media Library refresh button starts a PSN play-data sync. Review the sync preview before applying any note updates; applied updates refresh the library automatically.
+- From the Games tab, use **Sync Steam** to fetch Steam playtime or **Import Nintendo** to paste Nintendo play-history JSON. Both use the same review step and only update existing matching notes.
 
 Status conventions:
 
@@ -231,11 +233,11 @@ Synchronize played-game history with existing Markdown game notes.
 
 This feature requires Obsidian desktop 1.11.4 or later.
 
-1. Set the game note folder under **Settings → Obsidian Manager → Media Library**.
+1. Set the game note folder under **Settings → Manager → Media Library → Media folders**.
 2. Sign in to PlayStation in your browser.
 3. Copy the `npsso` value from Sony's NPSSO endpoint.
 4. Add the NPSSO value and a community-documented PSN OAuth authorization header or client secret to Obsidian's local SecretStorage.
-5. Run **Game Library: Sync PlayStation games**.
+5. Use the Media Library refresh button, or run **Game Library: Sync PlayStation games**.
 6. Review and select the proposed field changes before applying them.
 
 | Property | Type | Meaning |
@@ -255,9 +257,39 @@ Ambiguous matches, conflicting edition IDs, and titles associated only with non-
 
 > PlayStation Sync uses unofficial, community-documented endpoints. Tokens are sent only to Sony/PlayStation HTTPS endpoints. Obsidian SecretStorage keeps credential values local, and no background synchronization or telemetry is added.
 
+### Steam Sync
+
+Steam sync uses Steam's owned-games API and requires Obsidian desktop 1.11.4 or later.
+
+1. Under **Settings → Manager → Media Library**, set your 17-digit **SteamID64**.
+2. Create a Steam Web API key and save it as an Obsidian SecretStorage secret.
+3. Select that secret as the **Steam Web API key**.
+4. Open the Games tab and choose **Sync Steam**, or run **Media Library: Sync Steam games**.
+5. Review and apply matching existing note updates.
+
+Steam data is stored in `steam_id`, `steam_playtime`, `steam_last_played`, and `steam_synced`. Steam requires your game details to be visible to the API key. The library adds Steam and Nintendo playtime to existing PSN `playtime` for display without overwriting another platform's data.
+
+### Nintendo Switch Import
+
+Nintendo import is local and does not request Nintendo credentials. Open the Games tab, choose **Import Nintendo**, or run **Media Library: Import Nintendo play history**, then paste JSON in this format:
+
+```json
+{
+  "games": [
+    {
+      "title": "Example Game",
+      "playtime_hours": 42.5,
+      "last_played": "2026-12-10"
+    }
+  ]
+}
+```
+
+`id` and `aliases` are optional. If `id` is omitted, Manager derives a stable ID from the title. Review and apply the preview to write `nintendo_id`, `nintendo_playtime`, `nintendo_last_played`, and `nintendo_synced` to matching game notes.
+
 ## Installation
 
-Obsidian Manager supports desktop and mobile. PSN synchronization is desktop-only. Apple Calendar integration is available on macOS with the native helper.
+Obsidian Manager supports desktop and mobile. PSN and Steam synchronization are desktop-only; Nintendo play-history import is local and available wherever Manager runs. Apple Calendar integration is available on macOS with the native helper.
 
 Download or build the plugin, then place it in:
 
@@ -284,7 +316,7 @@ Feature code lives in dedicated folders under `src/`. The entry point `src/main.
 | `cover-preview/` | Internal-link cover hover previews |
 | `daily-notes/` | Daily dashboard, journal feed, history, activity and task formatting |
 | `timeline/` | Markdown timeline storage, Log, and Apple Calendar integration |
-| `media-library/` | Media browsing, filtering, showcase, and PlayStation sync |
+| `media-library/` | Media browsing, filtering, showcase, and game-platform synchronization |
 | `metadata/` | Media metadata providers, matching, origins, and title normalization |
 | `progress/` | Chapter and episode checklist progress |
 | `organizer/` | File and note organization, property history cleanup |
@@ -331,15 +363,20 @@ Reload Obsidian or toggle Obsidian Manager off and on after deployment.
 
 ## Settings
 
-Open **Settings → Community plugins → Obsidian Manager** to configure:
+Open **Settings → Manager** to configure the plugin. Use the search field to filter sections and settings by their labels or help text. Property rules, embedded-image rules, cover-image rules, folder colors, conversion rules, and external-service credentials each open on a separate page. Use **+** to add a rule and the top-left back arrow to return to Manager settings.
+
+All vault-folder fields list matching folders as you type. Select a suggestion to store its vault-relative path, or type a new destination path where the feature supports creating folders.
+
+Available settings include:
 
 - Cover property and cover-image folder mappings
 - Property, Question, and Noun organization rules
 - Text-normalization conversion rules
-- IGDB and TMDB credentials
+- Timeline storage and folder colors
+- IGDB and TMDB credentials, available from the **Catalog credentials** subpage
 - Metadata match selection and Traditional Chinese alias behavior
-- Media Library folders
-- PSN SecretStorage references
+- Media Library folders, available from the **Media folders** subpage
+- PlayStation authentication and Steam API credentials, available from the **Game platform credentials** subpage
 - Daily activity properties and step size
 
-Plugin credentials and settings are stored in the vault-local `data.json` except for PSN secrets, which remain in Obsidian SecretStorage. Do not commit real vault paths, note content, credentials, API keys, or personal data.
+Plugin credentials and settings are stored in the vault-local `data.json` except for PlayStation and Steam secret references, which remain in Obsidian SecretStorage. Do not commit real vault paths, note content, credentials, API keys, or personal data.

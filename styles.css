@@ -126,12 +126,95 @@
 .obsidian-eve-metadata-choice-description { overflow: hidden; color: var(--text-muted); font-size: var(--font-ui-smaller); text-overflow: ellipsis; white-space: nowrap; }
 
 .obsidian-eve-settings { padding-bottom: 2rem; }
+.obsidian-eve-settings-search {
+  margin-bottom: 2.5rem;
+  padding: 32px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+}
+.obsidian-eve-settings-search-field {
+  display: flex;
+  align-items: center;
+  max-width: 640px;
+  gap: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  background: var(--background-primary);
+}
+.obsidian-eve-settings-search-icon { display: flex; color: var(--text-muted); }
+.obsidian-eve-settings-search-field input {
+  width: 100%;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.obsidian-eve-settings-search-field input:focus { box-shadow: none; }
+.obsidian-eve-settings-search-empty {
+  padding: 28px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  color: var(--text-muted);
+  text-align: center;
+}
 .obsidian-eve-settings-section { margin-bottom: 3rem; }
-.obsidian-eve-settings-section > h2 { margin: 2.5rem 0 0.35rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--background-modifier-border); }
+.obsidian-eve-settings-section > h2 { margin: 2.5rem 0 0.8rem; padding: 0; border: 0; }
 .obsidian-eve-settings-section:first-child > h2 { margin-top: 0; }
-.obsidian-eve-settings-section > h3 { margin: 2rem 0 0.35rem; }
-.obsidian-eve-settings-section > h3 + .setting-item-description { margin-top: 0; }
+.obsidian-eve-settings-frame {
+  overflow: hidden;
+  padding: 4px 24px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+}
+.obsidian-eve-settings-frame > h3 {
+  margin: 0;
+  padding: 20px 0 6px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.obsidian-eve-settings-frame > h3:first-child { padding-top: 16px; border-top: 0; }
+.obsidian-eve-settings-frame > h3 + .setting-item-description { margin: 0 0 8px; }
+.obsidian-eve-settings-frame > .setting-item { margin: 0; padding-inline: 0; }
+.obsidian-eve-settings-frame > .setting-item + .setting-item { border-top: 1px solid var(--background-modifier-border); }
 .obsidian-eve-settings-attribution { margin-top: 1.5rem; }
+.obsidian-eve-settings button.manager-settings-page-link {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 4px;
+  border: 0;
+  border-top: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: start;
+  white-space: normal;
+}
+.obsidian-eve-settings button.manager-settings-page-link:hover { background: var(--background-modifier-hover); }
+.manager-settings-page-link :is(.setting-item-name, .setting-item-description) { display: block; }
+.manager-settings-chevron { display: flex; flex: 0 0 auto; color: var(--text-muted); }
+.manager-settings-subpage-header, .manager-settings-rule-toolbar { display: flex; align-items: center; }
+.manager-settings-subpage-header { gap: 8px; margin-bottom: 12px; }
+.manager-settings-subpage-header h2 { margin: 0; }
+.manager-settings-rule-toolbar { justify-content: flex-end; margin-bottom: 6px; }
+.manager-settings-subpage .clickable-icon { min-width: 32px; min-height: 32px; }
+.manager-settings-rules .setting-item { flex-wrap: wrap; gap: 6px 12px; }
+.manager-settings-rules .setting-item-control { flex-wrap: wrap; }
+.manager-settings-rules input { max-width: 100%; }
+.manager-settings-empty {
+  padding: 12px 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  color: var(--text-muted);
+}
+.obsidian-eve-settings :is(.manager-settings-page-link, .manager-settings-subpage button):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
 
 .obsidian-eve-progress-modal { width: 280px; max-width: 90vw; }
 .obsidian-eve-progress-content { padding: 4px; }
@@ -676,7 +759,8 @@
 }
 .manager-stream-column.is-today .manager-stream-day-header h2 { color: var(--text-accent); }
 .manager-stream-column .manager-daily-timeline { margin: 12px 0 0; }
-.manager-stream-column .manager-daily-timeline .manager-history-stream-row { grid-template-columns: 46px minmax(0, 1fr); gap: 8px; }
+.manager-stream-column .manager-daily-timeline .manager-history-stream-row { grid-template-columns: minmax(64px, max-content) minmax(0, 1fr); gap: 8px; }
+.manager-stream-column .manager-history-time { min-width: 64px; overflow: visible; }
 .manager-stream-column .manager-history-stream-content { padding-inline-start: 9px; }
 
 .manager-review-day .manager-today-panel.markdown-rendered { padding: 8px 12px; overflow-wrap: anywhere; }

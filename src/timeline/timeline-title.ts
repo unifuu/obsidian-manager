@@ -1,18 +1,4 @@
 import { App, TFile } from "obsidian";
-import { resolveNote } from "../shared/note-links";
-
-/** Link the leading activity word while keeping the label the user typed. */
-export function linkLogActivityTitle(app: App, title: string, sourcePath: string): string {
-  const prefix = /^([ \t]*)(play)(?=[ \t]+\S)/i.exec(title);
-  if (!prefix) return title;
-
-  const note = resolveNote(app, "Playing", sourcePath);
-  if (!note || note.basename.toLowerCase() !== "playing") return title;
-
-  const target = app.metadataCache.fileToLinktext(note, sourcePath, true);
-  if (!target || /[\[\]#|\r\n]/.test(target)) return title;
-  return `${prefix[1]}[[${target}|${prefix[2]}]]${title.slice(prefix[0].length)}`;
-}
 
 function appendTitleText(parent: HTMLElement, text: string): void {
   let offset = 0;

@@ -92,12 +92,24 @@ export function numeric(value: unknown): number | undefined {
   return Number.isFinite(result) && result >= 0 ? result : undefined;
 }
 
+function combinedPlaytime(properties: Frontmatter, kind: MediaKind): number | undefined {
+  const values = (kind === "game" ? [properties.playtime, properties.steam_playtime, properties.nintendo_playtime] : [properties.playtime])
+    .map(numeric).filter((value): value is number => value !== undefined);
+  return values.length ? Math.round(values.reduce((total, value) => total + value, 0) * 100) / 100 : undefined;
+}
+
 function dateValue(value: unknown): string | undefined {
   const first = Array.isArray(value) ? value[0] : value;
   if (first instanceof Date && Number.isFinite(first.getTime())) return first.toISOString().slice(0, 10);
   if (typeof first === "number" && Number.isInteger(first) && first >= 1000 && first <= 9999) return String(first);
   if (typeof first !== "string" || !/^\d{4}(?:-\d{2}-\d{2})?(?:T.*)?$/.test(first)) return undefined;
   return first.slice(0, 10);
+}
+
+function latestPlayDate(properties: Frontmatter, kind: MediaKind): string | undefined {
+  const values = (kind === "game" ? [properties.last_played, properties.steam_last_played, properties.nintendo_last_played] : [properties.last_played])
+    .map(dateValue).filter((value): value is string => !!value);
+  return values.sort().pop();
 }
 
 function ratingInfo(value: unknown): { rating?: string; ratingValue?: number } {
@@ -120,7 +132,7 @@ export function libraryStatus(properties: Frontmatter): LibraryStatus {
   if (status === "on hold" || status === "paused" || status === "suspended") return "on-hold";
   if (status === "wishlist" || status === "not started" || status === "backlog") return "not-started";
   if (dateValue(properties.finished)) return "completed";
-  if ((numeric(properties.progress) ?? 0) > 0 || (numeric(properties.playtime) ?? 0) > 0 || dateValue(properties.started) || dateValue(properties.last_played)) return "on-hold";
+  if ((numeric(properties.progress) ?? 0) > 0 || (combinedPlaytime(properties, "game") ?? 0) > 0 || dateValue(properties.started) || latestPlayDate(properties, "game")) return "on-hold";
   return "not-started";
 }
 
@@ -140,7 +152,7 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
     originFlags: originFlags(properties.origin),
     creators: [...new Set(labelValues(properties[kind === "movie" ? "director" : kind === "book" ? "author" : "studio"]))],
     status: libraryStatus(properties),
-    playtime: numeric(properties.playtime), lastPlayed: dateValue(properties.last_played),
+    playtime: combinedPlaytime(properties, kind), lastPlayed: latestPlayDate(properties, kind),
     released: dateValue(properties.released), finished: dateValue(properties.finished), synced: dateValue(properties.synced),
     progress: kind === "movie" || progress === undefined ? undefined : Math.floor(progress),
     chapters: kind === "movie" || kind === "anime" || chapters === undefined || chapters < 1 ? undefined : Math.floor(chapters),
