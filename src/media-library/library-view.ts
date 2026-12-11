@@ -1,18 +1,13 @@
-import { App, ItemView, Menu, normalizePath, Notice, Plugin, setIcon, TFile, TFolder, WorkspaceLeaf } from "obsidian";
-import { isMediaNote, localDate, MediaKind } from "./matching";
+import { ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
+import { localDate, MediaKind } from "./matching";
 import { completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
 
 import { renderShowcase } from "./showcase-view";
+import { coverUrl, CATEGORIES, mediaFolderPaths, MediaFolderSetting, mediaNotes } from "./library-notes";
+import { ScheduleDatesModal } from "../schedule/schedule-dates-modal";
 
 const VIEW_TYPE = "manager-game-library";
 const GAME_SORT_OPTIONS: [LibrarySort, string][] = [["title", "Title (A–Z)"], ["last-played", "Last played"], ["playtime", "Playtime"], ["released", "Release date"], ["rating", "Rating"], ["progress", "Chapter progress"]];
-
-const CATEGORIES = {
-  game: { label: "Games", singular: "game", icon: "gamepad-2", active: "Playing", defaultFolder: "Games", alternatives: [] },
-  movie: { label: "Movies", singular: "movie", icon: "film", active: "Watching", defaultFolder: "Movies", alternatives: ["🎬 Movies"] },
-  anime: { label: "Anime", singular: "anime", icon: "tv", active: "Watching", defaultFolder: "Animes", alternatives: ["📺 Animes", "Anime", "📺 Anime"] },
-  book: { label: "Books", singular: "book", icon: "book-open", active: "Reading", defaultFolder: "Books", alternatives: ["📚 Books"] }
-} as const;
 
 type LibraryTab = MediaKind | "all";
 const TAB_ORDER: LibraryTab[] = ["all", ...MEDIA_ORDER];
@@ -22,32 +17,14 @@ type Filters = { query: string; status: LibraryStatus | "all"; platform: string;
 const newFilters = (tab: LibraryTab): Filters => ({ query: "", status: "playing", platform: "", sort: defaultLibrarySort(tab, "playing") });
 
 interface LibraryActions {
-  getFolder: (kind: MediaKind) => string;
+  getFolder: MediaFolderSetting;
+  openSchedule: () => Promise<void>;
   getCoverField: () => string;
   openProgress: (file: TFile) => void;
   canSync: () => boolean;
   sync: () => void;
   syncSteam: () => void;
   importNintendo: () => void;
-}
-
-function sectionFolder(app: App, rawFolder: string): TFolder | null {
-  if (!rawFolder.trim() || rawFolder.split(/[\\/]/).includes("..")) return null;
-  const folder = app.vault.getAbstractFileByPath(normalizePath(rawFolder.trim()));
-  return folder instanceof TFolder && !folder.isRoot() ? folder : null;
-}
-
-function coverUrl(app: App, file: TFile, value: unknown): string | null {
-  const first = Array.isArray(value) ? value[0] : value;
-  if (typeof first !== "string") return null;
-  let path = first.trim().replace(/^!/, "");
-  const wiki = path.match(/^\[\[([^\]|]+)(?:\|[^\]]+)?\]\]$/);
-  const markdown = path.match(/^\[[^\]]*\]\(([^)]+)\)$/);
-  path = wiki?.[1] ?? markdown?.[1] ?? path;
-  if (/^https?:\/\//i.test(path) || /^data:image\//i.test(path)) return path;
-  if (/^[a-z]+:/i.test(path)) return null;
-  const target = app.metadataCache.getFirstLinkpathDest(path, file.path);
-  return target instanceof TFile ? app.vault.getResourcePath(target) : null;
 }
 
 class GameLibraryView extends ItemView {
@@ -137,6 +114,8 @@ class GameLibraryView extends ItemView {
       const nintendo = this.headerActions.createEl("button", { text: "Import Nintendo" });
       nintendo.addEventListener("click", () => this.actions.importNintendo());
     }
+    const schedule = this.headerActions.createEl("button", { text: "Schedule" });
+    schedule.addEventListener("click", () => void this.actions.openSchedule());
     const refreshLabel = syncsPsn ? "Refresh library and PlayStation data" : "Refresh library";
     const reload = this.headerActions.createEl("button", { attr: { "aria-label": refreshLabel, title: refreshLabel } });
     setIcon(reload, "refresh-cw");
@@ -146,17 +125,8 @@ class GameLibraryView extends ItemView {
     });
   }
 
-  private folderPaths(kind: MediaKind): string[] {
-    const configured = this.actions.getFolder(kind).trim();
-    if (!configured || configured.split(/[\\/]/).includes("..")) return [];
-    const path = normalizePath(configured);
-    if (path === "." || path === "/") return [];
-    const category = CATEGORIES[kind];
-    return configured === category.defaultFolder ? [path, ...category.alternatives] : [path];
-  }
-
   private inScope(path: string): boolean {
-    return this.visibleKinds.flatMap((kind) => this.folderPaths(kind)).some((folder) => path === folder || path.startsWith(`${folder}/`) || folder.startsWith(`${path}/`));
+    return this.visibleKinds.flatMap((kind) => mediaFolderPaths(kind, this.actions.getFolder)).some((folder) => path === folder || path.startsWith(`${folder}/`) || folder.startsWith(`${path}/`));
   }
 
   private queueReload(): void {
@@ -168,30 +138,22 @@ class GameLibraryView extends ItemView {
     this.entries = [];
     this.covers.clear();
     this.missingFolders.clear();
-    const seen = new Set<string>();
-    for (const kind of this.visibleKinds) {
-      const folder = this.folderPaths(kind).map((path) => sectionFolder(this.app, path)).find((folder) => folder !== null);
-      if (!folder) { this.missingFolders.add(kind); continue; }
-      const visit = (dir: TFolder): void => {
-        for (const child of dir.children) {
-          if (child instanceof TFolder) visit(child);
-          else if (child instanceof TFile && child.extension === "md") {
-            const properties = this.app.metadataCache.getFileCache(child)?.frontmatter ?? {};
-            if (!isMediaNote(properties, kind) || seen.has(child.path)) continue;
-            seen.add(child.path);
-            this.entries.push(toLibraryMedia(kind, child.path, child.basename, properties));
-            const cover = coverUrl(this.app, child, properties[this.actions.getCoverField()]);
-            if (cover) this.covers.set(child.path, cover);
-          }
-        }
-      };
-      visit(folder);
+    for (const { kind, file, properties } of mediaNotes(this.app, this.actions.getFolder, this.visibleKinds, this.missingFolders)) {
+      this.entries.push(toLibraryMedia(kind, file.path, file.basename, properties));
+      const cover = coverUrl(this.app, file, properties[this.actions.getCoverField()]);
+      if (cover) this.covers.set(file.path, cover);
     }
     const platformStillExists = this.entries.some((game) => this.filterValues(game).includes(this.filter.platform));
     if (!platformStillExists) this.filter.platform = "";
     this.renderSummary();
     this.renderControls();
     this.renderCards();
+  }
+
+  private editMediaSchedule(item: LibraryItem): void {
+    const file = this.app.vault.getAbstractFileByPath(item.path);
+    if (!(file instanceof TFile)) { new Notice("Media note no longer exists."); return; }
+    new ScheduleDatesModal(this.app, file, item.title, () => this.queueReload()).open();
   }
 
   private renderSummary(): void {
@@ -403,6 +365,7 @@ class GameLibraryView extends ItemView {
   private cardMenu(game: LibraryItem): Menu {
     const menu = new Menu();
     menu.addItem((item) => item.setTitle("Open note").setIcon("file-text").onClick(() => void this.openNote(game.path)));
+    menu.addItem((item) => item.setTitle("Manage schedule").setIcon("calendar-range").onClick(() => this.editMediaSchedule(game)));
     if (game.kind === "movie") {
       if (game.status !== "completed") menu.addItem((item) => item.setTitle("Mark watched").setIcon("check").onClick(() => void this.markWatched(game.path)));
     } else {

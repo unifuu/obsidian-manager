@@ -212,7 +212,7 @@ The compact dashboard-inspired layout uses small cover cards, dense responsive g
 | Books | `[[📚]]` or `type: book` | Author, origin, chapter progress |
 
 - Click a card to open its note.
-- Right-click or long-press a card for progress or watched actions.
+- Right-click or long-press a card for progress, watched, or schedule actions.
 - Shift+F10 opens the same context menu from the keyboard.
 - The default status filter is In progress. The All view groups in-progress items by media type: Games, Books, Anime, and Movies.
 - Completed items are sorted by finished date, newest first, and grouped by month in the grid.
@@ -227,9 +227,17 @@ Status conventions:
 - `status: true` means Completed.
 - An unset status becomes On hold when progress exists, otherwise Not started.
 
+### Schedule
+
+Use the **Schedule** button in the Media Library header or run **Schedule: Open panel** to open Schedule in its own workspace tab. The timeline groups date dots by Monday-start weeks. Scroll left or right, use the arrows to move a week at a time, or jump with the date picker and **Today** button. A vertical line marks today when it is in view.
+
+Multi-day bars run from the start-date dot to the target-date dot. Finished bars end at the recorded completion date, and single-day plans occupy one date column. Bars show the note’s cover when available. Click a bar to open its note or use its calendar button to edit the dates. Editing a finished bar updates the selected period in the note’s history.
+
+Choose **Manage schedule** to search for a game, book, anime, or movie by title or alias. You can also choose **Manage schedule** from a media card’s menu. Select a start date and an optional target date, then save. The plan is stored in the selected note’s `start` and `target` properties. Completion dates and history are preserved when editing a plan.
+
 ### PlayStation Sync
 
-Synchronize played-game history with existing Markdown game notes.
+Synchronize your PSN account's played-game history with existing Markdown game notes. Games can still sync after you uninstall them from your console, as long as PSN returns them in your play history.
 
 This feature requires Obsidian desktop 1.11.4 or later.
 
@@ -250,8 +258,8 @@ This feature requires Obsidian desktop 1.11.4 or later.
 Notes are matched in this order:
 
 1. Existing `psn_id`
-2. Exact normalized title
-3. Exact alias
+2. Exact normalized title or alias
+3. Known PlayStation short title, such as `Spider-Man Remastered` for `Marvel’s Spider-Man Remastered`
 
 Ambiguous matches, conflicting edition IDs, and titles associated only with non-PlayStation platforms are excluded. Missing remote values do not clear existing note fields.
 

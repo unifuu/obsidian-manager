@@ -2,6 +2,16 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.21
+
+- Added covers and date editing for finished Schedule bars, and aligned the date divider across the lane icons.
+
+- Added a searchable media picker to Schedule and a Media Library card action for editing an item’s start and target dates.
+- Moved Schedule into its own workspace tab, accessible from the Media Library header and command palette.
+- Added a horizontally scrollable weekly timeline with date dots, a vertical Today line, and duration bars for planned and completed items.
+- Aligned multi-day Schedule bars with their start and end date dots.
+- Fixed PlayStation sync matching for notes named `Spider-Man Remastered` when PSN play history lists `Marvel’s Spider-Man Remastered`.
+
 ## 0.1.20
 
 - Redesigned the Media Library with a compact Daily dashboard-inspired layout, denser responsive cover grids, and smaller cards that keep media details available.

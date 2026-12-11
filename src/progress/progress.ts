@@ -1,6 +1,7 @@
 import { addIcon, App, Modal, Notice, Plugin, requestUrl, setIcon, TFile } from "obsidian";
 import { isMediaNote } from "../media-library/matching";
 import { Chapter, chaptersFromTableOfContents, syncChapterChecklist } from "./book-chapters";
+import { completePlannedPeriod, scheduleDate, updateSchedulePeriod } from "../schedule/schedule-model";
 
 const PROGRESS_ICON_ID = "obsidian-eve-progress-checklist";
 const PROGRESS_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 1.5 1.5L7 5"/><path d="M10 6h11"/><path d="m3 12 1.5 1.5L7 11"/><path d="M10 12h11"/><path d="m3 18 1.5 1.5L7 17"/><path d="M10 18h11"/></svg>';
@@ -220,6 +221,54 @@ class ProgressModal extends Modal {
   onClose(): void { this.contentEl.empty(); }
 }
 
+class ReplayModal extends Modal {
+  private start: HTMLInputElement | undefined;
+  private target: HTMLInputElement | undefined;
+
+  constructor(
+    app: App, private title: string, private initialStart: string, private initialTarget: string | undefined,
+    private savePlan: (start: string, target?: string) => Promise<void>,
+    private finishReplay: (start: string, target?: string) => Promise<void>
+  ) { super(app); }
+
+  onOpen(): void {
+    this.modalEl.addClass("obsidian-eve-progress-modal");
+    this.contentEl.addClass("obsidian-eve-progress-content");
+    this.contentEl.createEl("h2", { text: `Replay ${this.title}` });
+    this.contentEl.createEl("p", { text: "Your first completion date is retained. Finishing this replay saves its actual dates to history." });
+    const field = (label: string, value: string) => {
+      const row = this.contentEl.createEl("label", { cls: "manager-schedule-modal-field" });
+      row.createSpan({ text: label });
+      return row.createEl("input", { type: "date", value });
+    };
+    this.start = field("Start date", this.initialStart);
+    this.target = field("Target date (optional)", this.initialTarget ?? "");
+    const actions = this.contentEl.createDiv({ cls: "manager-schedule-modal-actions" });
+    actions.createEl("button", { text: "Cancel" }).onclick = () => this.close();
+    const save = actions.createEl("button", { text: "Save plan" });
+    const finish = actions.createEl("button", { text: "Finish replay", cls: "mod-cta" });
+    const values = (): { start: string; target?: string } | undefined => {
+      const start = this.start?.value;
+      if (!start) { new Notice("Choose a start date."); return undefined; }
+      return { start, target: this.target?.value || undefined };
+    };
+    const submit = (action: (start: string, target?: string) => Promise<void>, button: HTMLButtonElement) => {
+      const value = values();
+      if (!value) return;
+      save.disabled = finish.disabled = true;
+      void action(value.start, value.target).then(() => this.close()).catch(error => {
+        new Notice(`Could not update replay: ${error instanceof Error ? error.message : String(error)}`);
+        save.disabled = finish.disabled = false;
+      });
+    };
+    save.onclick = () => submit(this.savePlan, save);
+    finish.onclick = () => submit(this.finishReplay, finish);
+    this.start.focus();
+  }
+
+  onClose(): void { this.contentEl.empty(); }
+}
+
 export class ProgressTracker {
   constructor(private app: App) {}
 
@@ -360,6 +409,14 @@ export class ProgressTracker {
   private async open(file: TFile, frontmatter: Frontmatter): Promise<void> {
     try {
       const title = frontmatterText(frontmatter.title) || file.basename;
+      if (isGameNote(frontmatter) && scheduleDate(frontmatter.finished) && frontmatter.status !== true) {
+        new ReplayModal(
+          this.app, title, scheduleDate(frontmatter.start) ?? today(), scheduleDate(frontmatter.target),
+          (start, target) => this.saveReplayPlan(file, start, target),
+          (start, target) => this.finishReplay(file, start, target)
+        ).open();
+        return;
+      }
       const content = await this.app.vault.read(file);
       const section = isAnimeNote(frontmatter) ? "Episodes" : "Chapters";
       const items = parseChecklist(content, section);
@@ -392,7 +449,9 @@ export class ProgressTracker {
             properties.progress = progress;
             properties.status = data.total > 0 ? progress >= data.total : false;
             if (data.total > 0 && progress >= data.total) {
-              properties.finished = today();
+              const completedOn = today();
+              if (!scheduleDate(properties.finished)) properties.finished = completedOn;
+              completePlannedPeriod(properties, completedOn);
             }
           });
           new Notice(`${isAnimeNote(frontmatter) ? "Watch " : ""}progress saved: ${progress}/${data.total}${isAnimeNote(frontmatter) ? " episodes" : ""}`);
@@ -414,5 +473,19 @@ export class ProgressTracker {
       console.error(error);
       new Notice(`Could not open progress: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  private async saveReplayPlan(file: TFile, start: string, target?: string): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, properties => updateSchedulePeriod(properties, start, target));
+    new Notice("Replay plan saved.");
+  }
+
+  private async finishReplay(file: TFile, start: string, target?: string): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, properties => {
+      updateSchedulePeriod(properties, start, target);
+      completePlannedPeriod(properties, today());
+      properties.status = true;
+    });
+    new Notice("Replay finished. The original completion date was preserved.");
   }
 }

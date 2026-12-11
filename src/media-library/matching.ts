@@ -34,6 +34,10 @@ const SYNC_SERVICES: Record<GameSyncService, SyncServiceConfig> = {
   }
 };
 
+const PSN_SHORT_TITLES = new Map([
+  [normalizeTitle("Marvel’s Spider-Man Remastered"), normalizeTitle("Spider-Man Remastered")]
+]);
+
 export interface GameNote {
   path: string;
   title: string;
@@ -121,11 +125,20 @@ export function matchServiceGames(service: GameSyncService, games: PsnGame[], no
     const ids = candidates.filter((note) => noteId(note, config) === id);
     if (ids.length > 1) return { game, reason: `Duplicate ${config.label} ID in game notes` };
     const names = new Set([game.title, ...game.aliases].map(normalizeTitle).filter(Boolean));
-    const matches = ids.length ? ids : candidates.filter((note) => eligible(note, config) && !hasId(note, config)
-      && titles(note).some((name) => names.has(name)));
+    const titleCandidates = ids.length ? [] : candidates.filter((note) => eligible(note, config) && !hasId(note, config));
+    const matchTitles = (names: Set<string>) => titleCandidates.filter((note) => titles(note).some((name) => names.has(name)));
+    let matches = ids.length ? ids : matchTitles(names);
+    let reason = ids.length ? `${config.label} ID` : "Exact title or alias";
+    if (!matches.length && service === "psn") {
+      const shortTitles = new Set([...names].map((name) => PSN_SHORT_TITLES.get(name)).filter((name) => name !== undefined));
+      if (shortTitles.size) {
+        matches = matchTitles(shortTitles);
+        reason = "Known PlayStation short title";
+      }
+    }
     if (matches.length !== 1) return { game, reason: matches.length ? "Ambiguous title" : "No matching note" };
     const note = matches[0];
-    return { game, note, reason: ids.length ? `${config.label} ID` : "Exact title or alias", patch: makeServicePatch(service, game, note.properties, date) };
+    return { game, note, reason, patch: makeServicePatch(service, game, note.properties, date) };
   });
   // A note may match multiple external editions. Explicit IDs win; otherwise skip all.
   const targets = new Map<string, SyncMatch[]>();

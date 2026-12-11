@@ -44,6 +44,8 @@ import {
   TextNormalizationRule
 } from "./text-normalization/text-normalization";
 import { registerGameLibraryView } from "./media-library/library-view";
+import type { MediaFolderSetting } from "./media-library/library-notes";
+import { registerScheduleView } from "./schedule/schedule-view";
 import { DEFAULT_GAME_LIBRARY_SETTINGS, GameLibrarySettings, GameLibrarySync, normalizeGameLibrarySettings, renderGameLibraryCredentialSettings, renderGameLibrarySettings, renderMediaLibraryFolderSettings } from "./media-library/sync";
 import { Organizer } from "./organizer/organizer";
 import { registerNativeLinkRanking } from "./cover-preview/native-link-ranking";
@@ -177,8 +179,16 @@ export default class ObsidianEvePlugin extends Plugin {
     this.progressTracker.register(this);
     const gameLibrarySync = new GameLibrarySync(this.app, () => this.settings);
     gameLibrarySync.register(this);
+    const getMediaFolder: MediaFolderSetting = kind => ({
+      game: this.settings.psnGameFolder,
+      movie: this.settings.movieLibraryFolder,
+      anime: this.settings.animeLibraryFolder,
+      book: this.settings.bookLibraryFolder
+    })[kind];
+    const openSchedule = registerScheduleView(this, getMediaFolder, () => this.settings.coverField);
     registerGameLibraryView(this, {
-      getFolder: (kind) => ({ game: this.settings.psnGameFolder, movie: this.settings.movieLibraryFolder, anime: this.settings.animeLibraryFolder, book: this.settings.bookLibraryFolder })[kind],
+      getFolder: getMediaFolder,
+      openSchedule,
       getCoverField: () => this.settings.coverField,
       openProgress: (file) => this.progressTracker.openMediaNote(file),
       canSync: () => gameLibrarySync.canSync(),
