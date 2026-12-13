@@ -1,8 +1,8 @@
 import { App, FuzzyMatch, FuzzySuggestModal, Notice, requestUrl, TFile } from "obsidian";
 import { resolveSeriesNoteName, SERIES_OPTIONS_FOLDER } from "./series-reference";
 import { TMDBClient, TMDBMovieCandidate, TMDBMovieDetails } from "./tmdb";
-import { preferredTraditionalChineseTitle, toTraditional } from "./traditional-chinese";
-import { mergeGameSearchResults } from "./game-search-ranking";
+import { preferredTraditionalChineseTitle, publishedTraditionalChineseGameTitle, toTraditional } from "./traditional-chinese";
+import { mergeGameSearchResults, normalizedGameTitle } from "./game-search-ranking";
 import { primaryBookOriginCountryId } from "./book-origin";
 import { normalizeMovieOriginCountry } from "./movie-origin";
 
@@ -663,6 +663,8 @@ export class MetadataFiller {
    * fallback for games whose source title is already Simplified Chinese.
    */
   private async traditionalChineseGameAlias(name: string): Promise<string> {
+    const publishedTitle = publishedTraditionalChineseGameTitle(name);
+    if (publishedTitle) return publishedTitle;
     try {
       const searchParams = new URLSearchParams({
         action: "wbsearchentities",
@@ -677,8 +679,8 @@ export class MetadataFiller {
         method: "GET"
       });
       const candidates = (search.json as WikidataSearchResponse).search ?? [];
-      const normalizedName = name.trim().toLocaleLowerCase();
-      const match = candidates.find((candidate) => candidate.label?.trim().toLocaleLowerCase() === normalizedName);
+      const normalizedName = normalizedGameTitle(name);
+      const match = candidates.find((candidate) => candidate.label && normalizedGameTitle(candidate.label) === normalizedName);
       if (!match) return toTraditional(name);
 
       const entityParams = new URLSearchParams({

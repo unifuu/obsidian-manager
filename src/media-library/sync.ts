@@ -153,13 +153,34 @@ class SyncPreview extends Modal {
     this.contentEl.createEl("p", { text: `${this.matches.length} played titles · ${matched} matched · ${this.matches.length - matched} unmatched or ambiguous` });
     this.contentEl.createEl("p", { text: "Review the proposed changes below. Only selected existing notes will be updated; no notes will be created or deleted." });
     const list = this.contentEl.createDiv({ cls: "manager-psn-sync-list" });
+    const isPlayStation = this.idProperty === "psn_id";
+    if (isPlayStation) list.addClass("manager-psn-sync-selectable");
     let applyButton: ButtonComponent;
     const updateCount = () => { applyButton.setButtonText(`Apply ${this.selected.size} updates`).setDisabled(!this.selected.size || this.applying); };
     for (const match of this.matches) {
-      const item = list.createDiv({ cls: "manager-psn-sync-item" });
+      const row = list.createDiv({ cls: "manager-psn-sync-item" });
+      if (isPlayStation && match.game.coverUrl) {
+        const cover = row.createEl("img", { cls: "manager-psn-sync-cover", attr: {
+          src: match.game.coverUrl, alt: "", loading: "lazy", referrerpolicy: "no-referrer"
+        } });
+        cover.onerror = () => cover.remove();
+      }
+      const item = row.createDiv({ cls: "manager-psn-sync-details" });
       const title = item.createDiv({ cls: "manager-psn-sync-title" });
       title.createEl("strong", { text: match.game.title });
-      item.createEl("p", { cls: "setting-item-description", text: `${match.game.id} · ${match.game.hours === undefined ? "Playtime unavailable" : `${match.game.hours} h`} · ${match.game.lastPlayed ?? "Last played unavailable"}` });
+      const details = item.createEl("p", { cls: "setting-item-description" });
+      details.createSpan({ text: `${match.game.id} · ${match.game.hours === undefined ? "Playtime unavailable" : `${match.game.hours} h`} · ${match.game.lastPlayed ?? "Last played unavailable"}` });
+      if (isPlayStation) {
+        const copy = details.createEl("button", { cls: "manager-psn-sync-copy", text: "Copy ID", attr: { "aria-label": `Copy PlayStation title ID for ${match.game.title}` } });
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(match.game.id);
+            new Notice("PlayStation title ID copied.");
+          } catch {
+            new Notice("Could not copy the ID. Select the title ID to copy it manually.");
+          }
+        };
+      }
       if (match.note && Object.keys(match.patch ?? {}).length) {
         const label = title.createEl("label");
         const checkbox = label.createEl("input", { type: "checkbox" });

@@ -122,10 +122,11 @@ export default class ObsidianEvePlugin extends Plugin {
     new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
     registerJournalsView(this);
-    registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder, () => ({
+    const getTimelineColors = () => ({
       folder: this.settings.timelineColorsFolder,
       rules: this.settings.timelineFolderColors
-    }));
+    });
+    registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder, getTimelineColors);
     registerNativeLinkRanking(this);
     registerNativeLinkThumbnails(this, () => this.settings.coverField);
     registerReuseNoteTabs(this);
@@ -185,7 +186,7 @@ export default class ObsidianEvePlugin extends Plugin {
       anime: this.settings.animeLibraryFolder,
       book: this.settings.bookLibraryFolder
     })[kind];
-    const openSchedule = registerScheduleView(this, getMediaFolder, () => this.settings.coverField);
+    const openSchedule = registerScheduleView(this, getMediaFolder, () => this.settings.coverField, getTimelineColors);
     registerGameLibraryView(this, {
       getFolder: getMediaFolder,
       openSchedule,

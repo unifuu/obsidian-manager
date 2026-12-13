@@ -48,7 +48,7 @@ function colorNoteCode(app: App, value: string, sourcePath: string, colorsFolder
     : null;
 }
 
-function noteColor(app: App, note: TFile | null, sourcePath: string, folderColors: readonly FolderColorRule[], colorsFolder: string): string | null {
+export function resolveNoteColor(app: App, note: TFile | null, sourcePath: string, folderColors: readonly FolderColorRule[], colorsFolder: string): string | null {
   if (!note) return null;
   const raw = app.metadataCache.getFileCache(note)?.frontmatter?.color;
   const choices = Array.isArray(raw) ? raw : [raw];
@@ -72,10 +72,10 @@ export function timelineNoteColor(
   app: App, title: string, path: string, sourcePath: string, relatedNotes: readonly string[] = [],
   folderColors: readonly FolderColorRule[] = [], colorsFolder = ""
 ): string | null {
-  const primaryColor = noteColor(app, activityNote(app, title, path, sourcePath), sourcePath, folderColors, colorsFolder);
+  const primaryColor = resolveNoteColor(app, activityNote(app, title, path, sourcePath), sourcePath, folderColors, colorsFolder);
   if (primaryColor) return primaryColor;
   for (const link of relatedNotes) {
-    const color = noteColor(app, linkedActivityNote(app, link, sourcePath), sourcePath, folderColors, colorsFolder);
+    const color = resolveNoteColor(app, linkedActivityNote(app, link, sourcePath), sourcePath, folderColors, colorsFolder);
     if (color) return color;
   }
   return null;

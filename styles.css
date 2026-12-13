@@ -42,6 +42,15 @@
   margin: 12px 0;
 }
 
+.obsidian-eve-expense-row, .obsidian-eve-expense-row label, .obsidian-eve-expense-adder:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.obsidian-eve-expense-row { margin-bottom: 14px; }
+.obsidian-eve-expense-row input { width: min(120px, 40vw); }
+
 .obsidian-eve-progress-planner { margin-bottom: 1.25em; padding-bottom: 0.75em; border-bottom: 1px solid var(--background-modifier-border); }
 .obsidian-eve-progress-plan-list { display: flex; flex-direction: column; gap: 10px; padding: 2px 6px 2px 2px; }
 .obsidian-eve-progress-plan-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(72px, calc((100% - 24px) / 5))), 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
@@ -233,6 +242,7 @@
 .manager-schedule-board {
   --manager-schedule-lane-width: 36px;
   --manager-schedule-axis-offset: 49px;
+  --manager-schedule-week-divider: calc(var(--manager-schedule-day-width) / 2 - 0.5px);
   position: relative;
   width: calc(var(--manager-schedule-lane-width) + var(--manager-schedule-days) * var(--manager-schedule-day-width));
 }
@@ -248,12 +258,19 @@
   border-block-start: 1px solid var(--background-modifier-border);
 }
 .manager-schedule-week-label {
+  position: relative;
   grid-row: 1;
-  padding-inline-start: 8px;
-  border-inline-start: 1px solid var(--background-modifier-border);
+  padding-inline-start: calc(var(--manager-schedule-week-divider) + 8px);
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
+}
+.manager-schedule-week-label::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--manager-schedule-week-divider);
+  border-inline-start: 1px solid var(--background-modifier-border);
 }
 .manager-schedule-axis > time {
   position: relative;
@@ -294,7 +311,10 @@
   align-content: start;
   gap: 5px 0;
   padding-block: 8px;
-  background-image: linear-gradient(to right, var(--background-modifier-border) 1px, transparent 1px);
+  background-image: linear-gradient(to right,
+    transparent var(--manager-schedule-week-divider),
+    var(--background-modifier-border) var(--manager-schedule-week-divider) calc(var(--manager-schedule-week-divider) + 1px),
+    transparent calc(var(--manager-schedule-week-divider) + 1px));
   background-size: calc(7 * var(--manager-schedule-day-width)) 100%;
 }
 .manager-schedule-span {
@@ -307,6 +327,8 @@
   background: color-mix(in srgb, var(--interactive-accent) 20%, var(--background-primary));
 }
 .manager-schedule-span.is-history { border-color: var(--background-modifier-border); background: var(--background-secondary); }
+.manager-schedule-span.has-note-color:not(.is-history) { background: color-mix(in srgb, var(--background-primary) 42%, var(--manager-schedule-note-color) 58%); }
+.manager-schedule-span.is-history.has-note-color { border-color: var(--manager-schedule-note-color); }
 .manager-schedule-span.is-multi-day { margin-inline: calc(var(--manager-schedule-day-width) / 2); }
 .manager-schedule-span.continues-before { margin-inline-start: 0; border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 0; }
 .manager-schedule-span.continues-after { margin-inline-end: 0; border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: 0; }
@@ -330,6 +352,9 @@
 .manager-schedule-cover { width: 39px; max-width: 35%; height: 48px; object-fit: cover; border-radius: 3px; margin-inline-end: 6px; }
 .manager-schedule-edit svg { width: 13px; height: 13px; }
 .manager-schedule-empty { margin-top: 12px; color: var(--text-muted); }
+.manager-schedule-picker-results { align-content: start; }
+.manager-schedule-picker-results > .suggestion-empty { grid-column: 1 / -1; }
+.manager-schedule-picker-title { text-align: center; overflow-wrap: anywhere; }
 .manager-schedule-modal-field { display: grid; gap: 6px; margin: 16px 0; }
 .manager-schedule-modal-actions { justify-content: flex-end; gap: 8px; }
 
@@ -364,7 +389,11 @@
 
 .manager-psn-sync-modal { width: min(680px, 95vw); }
 .manager-psn-sync-list { max-height: 55vh; overflow-y: auto; }
-.manager-psn-sync-item { padding: 12px; border-bottom: 1px solid var(--background-modifier-border); overflow-wrap: anywhere; }
+.manager-psn-sync-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border-bottom: 1px solid var(--background-modifier-border); overflow-wrap: anywhere; }
+.manager-psn-sync-details { flex: 1; min-width: 0; }
+.manager-psn-sync-cover { flex: 0 0 auto; width: clamp(72px, 14vw, 96px); aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-s); }
+.manager-psn-sync-selectable .manager-psn-sync-details { user-select: text; }
+.manager-psn-sync-copy { margin-inline-start: 8px; }
 .manager-psn-sync-title { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .manager-psn-sync-title label { flex-shrink: 0; }
 .manager-psn-sync-item p, .manager-psn-sync-item ul { margin: 5px 0; }
@@ -397,8 +426,8 @@
 .manager-library-filters select { flex: 0 1 auto; max-width: 100%; }
 .manager-library-results { font-size: var(--font-ui-smaller); color: var(--text-muted); margin: 8px 0 10px; }
 .manager-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(124px, 100%), 1fr)); gap: 10px; align-items: start; }
-.manager-library-month-heading { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 7px; margin: 10px 0 0; padding-bottom: 5px; border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-small); font-weight: 650; }
-.manager-library-month-heading:first-child { margin-top: 0; }
+.manager-library-group-heading { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 7px; margin: 10px 0 0; padding-bottom: 5px; border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-small); font-weight: 650; }
+.manager-library-group-heading:first-child { margin-top: 0; }
 .manager-library-card { cursor: pointer; min-width: 0; position: relative; overflow: hidden; border-radius: var(--library-card-radius); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease; }
 .manager-library-card:hover { border-color: color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border)); background: color-mix(in srgb, var(--background-secondary) 96%, var(--interactive-accent) 4%); transform: translateY(-1px); }
 @media (prefers-reduced-motion: reduce) { .manager-library-card { transition: none; } }
@@ -407,7 +436,9 @@
 .manager-library-card:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 .manager-library-cover-placeholder { display: grid; width: 100%; height: 100%; place-items: center; color: var(--text-muted); }
 .manager-library-cover-placeholder svg { width: 28%; height: auto; max-width: 48px; opacity: 0.5; }
-.manager-library-status { position: absolute; pointer-events: none; left: 6px; top: 6px; font-weight: 600; padding: 2px 5px; border-radius: 4px; background: var(--background-primary); color: var(--text-normal); font-size: 10px; border: 1px solid var(--background-modifier-border); }
+.manager-library-card-badges { position: absolute; pointer-events: none; top: 6px; inset-inline: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.manager-library-status, .manager-library-dlc-badge { font-weight: 600; padding: 2px 5px; border-radius: 4px; background: var(--background-primary); color: var(--text-normal); font-size: 10px; border: 1px solid var(--background-modifier-border); }
+.manager-library-dlc-badge { color: var(--text-accent); }
 .manager-library-status.is-playing { color: var(--color-blue); }
 .manager-library-status.is-completed { color: var(--color-green); }
 .manager-library-status.is-on-hold { color: var(--color-orange); }
@@ -861,8 +892,8 @@
 .manager-today-page.manager-stream-page { max-width: 1440px; }
 .manager-stream-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 10px; }
 .manager-stream-columns {
-  display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr));
-  align-items: stretch; gap: 10px; overflow-x: auto; padding-bottom: 8px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: max(240px, calc((100% - 10px) / 2));
+  align-items: stretch; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 8px;
 }
 .manager-stream-column {
   min-width: 0; padding: 10px;

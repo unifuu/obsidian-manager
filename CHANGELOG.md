@@ -2,6 +2,21 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.22
+
+- Fixed the Traditional Chinese alias for Ghost of Tsushima: Director’s Cut and made game title lookup tolerate punctuation variations.
+- Added DLC cover badges and abbreviated version labels to Media Library game cards.
+- Added a Group by platform option to the Media Library’s Games grid.
+- Added PlayStation artwork, selectable text, and a Copy ID button to the sync preview.
+- Changed the Daily Dashboard Log time buttons to 15-minute steps.
+- Restored the Daily Planner expense and add-amount controls for the daily note’s `expense` property.
+- Made the Schedule modal add missing schedule properties, place dates after status, and keep history last.
+- Limited the Manage Schedule picker to in-progress media and added a cover grid.
+- Simplified the Daily Dashboard header to a refresh button that returns to today and a button that opens the selected date’s daily note.
+- Opened the Daily Dashboard Timeline at today and added horizontal trackpad scrolling that loads earlier days at the left edge.
+- Made Sunday the start of the week in Schedule and aligned weekly dividers with the Sunday date dots.
+- Applied Timeline folder colors and per-note color overrides to active Schedule bar backgrounds and finished bar outlines.
+
 ## 0.1.21
 
 - Added covers and date editing for finished Schedule bars, and aligned the date divider across the lane icons.

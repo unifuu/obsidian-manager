@@ -1,6 +1,6 @@
 import { ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { localDate, MediaKind } from "./matching";
-import { completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
+import { completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
 
 import { renderShowcase } from "./showcase-view";
 import { coverUrl, CATEGORIES, mediaFolderPaths, MediaFolderSetting, mediaNotes } from "./library-notes";
@@ -29,6 +29,7 @@ interface LibraryActions {
 
 class GameLibraryView extends ItemView {
   private showcase = false;
+  private groupGamesByPlatform = false;
   private showcasePath?: string;
   private showcaseFilters: Filters = { ...newFilters("game"), status: "completed", sort: "finished" };
   private entries: LibraryItem[] = [];
@@ -285,6 +286,16 @@ class GameLibraryView extends ItemView {
     sort.value = this.filter.sort;
     sort.disabled = this.filter.status === "completed";
     sort.addEventListener("change", () => { this.filter.sort = sort.value as LibrarySort; this.renderCards(); });
+    if (this.kind === "game" && !this.showcase) {
+      const group = filters.createEl("button", { text: "Group by platform", attr: { "aria-pressed": String(this.groupGamesByPlatform) } });
+      group.toggleClass("mod-cta", this.groupGamesByPlatform);
+      group.onclick = () => {
+        this.groupGamesByPlatform = !this.groupGamesByPlatform;
+        group.setAttribute("aria-pressed", String(this.groupGamesByPlatform));
+        group.toggleClass("mod-cta", this.groupGamesByPlatform);
+        this.renderCards();
+      };
+    }
   }
 
   private renderCards(): void {
@@ -306,16 +317,22 @@ class GameLibraryView extends ItemView {
       });
       return;
     }
-    if (this.filter.status === "completed") {
+    if (this.kind === "game" && this.groupGamesByPlatform) {
+      for (const group of platformGroups(games, this.filter.platform)) this.renderGroup(group.platform ?? "Platform not set", group.items);
+    } else if (this.filter.status === "completed") {
       for (const group of completionMonthGroups(games)) {
-        const heading = this.cardsEl.createEl("h3", { cls: "manager-library-month-heading" });
-        heading.createSpan({ text: group.month ?? "Unknown finish month" });
-        heading.createSpan({ cls: "manager-library-muted", text: String(group.items.length) });
-        for (const game of group.items) this.renderCard(game);
+        this.renderGroup(group.month ?? "Unknown finish month", group.items);
       }
     } else {
       for (const game of games) this.renderCard(game);
     }
+  }
+
+  private renderGroup(label: string, games: LibraryItem[]): void {
+    const heading = this.cardsEl.createEl("h3", { cls: "manager-library-group-heading" });
+    heading.createSpan({ text: label });
+    heading.createSpan({ cls: "manager-library-muted", text: String(games.length) });
+    for (const game of games) this.renderCard(game);
   }
 
   private renderCard(game: LibraryItem): void {
@@ -331,8 +348,10 @@ class GameLibraryView extends ItemView {
       const image = open.createEl("img", { attr: { src: cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
       image.addEventListener("error", fallback, { once: true });
     } else fallback();
-    const badge = card.createSpan({ cls: `manager-library-status is-${game.status}`, text: statusLabel });
+    const badges = card.createDiv({ cls: "manager-library-card-badges" });
+    const badge = badges.createSpan({ cls: `manager-library-status is-${game.status}`, text: statusLabel });
     badge.setAttribute("aria-label", `Status: ${statusLabel}`);
+    if (game.isDlc) badges.createSpan({ cls: "manager-library-dlc-badge", text: "DLC" });
     const body = card.createDiv({ cls: "manager-library-card-body" });
     const type = body.createDiv({ cls: "manager-library-item-type manager-library-muted" });
     setIcon(type.createSpan(), CATEGORIES[game.kind].icon);
@@ -344,6 +363,7 @@ class GameLibraryView extends ItemView {
       }
     }
     body.createSpan({ cls: "manager-library-title", text: game.title, attr: { title: game.title } });
+    if (game.isDlc && game.version) body.createDiv({ cls: "manager-library-muted", text: `Ver. ${game.version}` });
     const info = [game.kind === "game" ? game.platforms.join(" · ") : game.creators.join(" · "), game.released?.slice(0, 4)].filter(Boolean).join(" · ");
     if (info || game.kind === "game") body.createDiv({ text: info || "Platform not set", cls: "manager-library-muted manager-library-platforms", attr: { title: info || "Platform not set" } });
     const metadata = body.createDiv({ cls: "manager-library-card-metadata" });

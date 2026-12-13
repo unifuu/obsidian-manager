@@ -33,6 +33,17 @@ function str(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function playStationImageUrl(value: unknown): string | undefined {
+  const source = str(value);
+  if (!source) return undefined;
+  try {
+    const url = new URL(source);
+    if (url.protocol === "https:" && !url.username && !url.password &&
+      /(^|\.)playstation\.(com|net)$/.test(url.hostname)) return url.href;
+  } catch { /* Titles can be returned without usable artwork. */ }
+  return undefined;
+}
+
 export function parseGame(value: unknown): PsnGame | undefined {
   const item = record(value);
   if (!item) return undefined;
@@ -42,7 +53,8 @@ export function parseGame(value: unknown): PsnGame | undefined {
   const aliases = [...new Set([str(item.name), str(item.localizedName)].filter((v): v is string => !!v && v !== title))];
   const timestamp = str(item.lastPlayedDateTime);
   const date = timestamp ? new Date(timestamp) : undefined;
-  return { id, title, aliases, hours: parsePlaytime(item.playDuration), lastPlayed: date && Number.isFinite(date.getTime()) ? localDate(date) : undefined };
+  const coverUrl = playStationImageUrl(item.localizedImageUrl) ?? playStationImageUrl(item.imageUrl);
+  return { id, title, aliases, ...(coverUrl ? { coverUrl } : {}), hours: parsePlaytime(item.playDuration), lastPlayed: date && Number.isFinite(date.getTime()) ? localDate(date) : undefined };
 }
 
 export class PlayStationProvider {

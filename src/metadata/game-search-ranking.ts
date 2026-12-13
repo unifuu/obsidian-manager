@@ -8,7 +8,7 @@ export type GameSearchMatch = {
 const MAIN_GAME_TYPE = 0;
 const UPDATE_GAME_TYPE = 14;
 
-function normalizedGameTitle(value: string): string {
+export function normalizedGameTitle(value: string): string {
   return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 

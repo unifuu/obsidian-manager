@@ -69,12 +69,12 @@ Run **Fill metadata based on note type** from the Command Palette while a Markdo
 | --- | --- | --- |
 | `type: [[🎮]]` | IGDB | `studio`, `origin`, `platform`, `series`, `released`, `cover`, `aliases` |
 | `type: [[📺]]` | AniList | `studio`, `origin`, `episodes`, `released`, `cover`, `aliases` |
-| `type: [[📚]]` | Google Books, Open Library, Wikidata | `author`, `origin`, `released`, `isbn`, `cover`, `aliases` |
+| `type: [[📚]]` | Google Books, Open Library, Wikidata | `author`, `origin`, `released`, `cover`, `aliases` |
 | `type: [[🎬]]` | TMDB | `origin`, `director`, `series`, `released`, `cover`, `aliases` |
 
 - Existing fields are preserved.
 - Book searches support `Title - Author` for more specific results.
-- Anime aliases can use Traditional Chinese; Bangumi supplies an additional cover fallback.
+- Game aliases use verified publisher titles when available in the plugin, then look for Traditional Chinese titles on Wikidata. Anime aliases can use Traditional Chinese, with Bangumi as an additional cover fallback.
 - Movie aliases prefer Hong Kong, Taiwan, or Singapore Traditional Chinese translations.
 - Series names are linked only when a matching series note exists in `☁️ Infras/Options/Series`.
 - A match-selection mode can be enabled for ambiguous results.
@@ -111,7 +111,7 @@ Use **Open Today dashboard** or the calendar-check ribbon icon to open the focus
 
 - Browse dates with a compact weekly calendar strip and return to today.
 - **Log** captures a quick note directly in the selected date's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
-- Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. Use the clock icon to record an earlier activity at one time. The default is the most recent completed half-hour (for example, at 14:34 it is 14:30). Use the −/+ controls to move the selected time by 30 minutes, choose a half-hour suggestion, or enter exact minutes. Select an earlier date to add an entry to that day.
+- Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. Use the clock icon to record an earlier activity at one time. The default is the most recent completed half-hour (for example, at 14:34 it is 14:30). Use the −/+ controls to move the selected time by 15 minutes, choose a half-hour suggestion, or enter exact minutes. Select an earlier date to add an entry to that day.
 - **Timeline** orders entries by their timestamp, newest first. It immediately reorders after a new entry or an edited timestamp.
 - **Tasks** displays open tasks on the left and checked tasks on the right, with a subtle center divider, compact rows, and completion counts. Check or uncheck tasks directly; the dashboard saves the checkbox to the daily note and moves the task between columns without reloading the view.
 - **Trackers** renders the selected note's tracker section in a matching frame. Its checkboxes are read-only.
@@ -120,14 +120,18 @@ Use **Open Today dashboard** or the calendar-check ribbon icon to open the focus
 The dashboard provides four tabs:
 
 - **Today** - Log, interactive tasks, trackers, and timeline.
-- **Timeline** - Three consecutive days of saved timeline activities, with yesterday, today, and tomorrow shown initially. Use the arrows to shift the comparison by one day; the actual current day is highlighted whenever visible. Clickable links and dot editing work as in Today. On narrow screens, scroll horizontally to compare all three columns.
+- **Timeline** opens at today and shows yesterday alongside it when space allows. Swipe horizontally with two fingers on a Mac trackpad to browse earlier days. Reaching the left edge loads more history. Use the arrows to move the view one day at a time, including into future dates. The current day is highlighted whenever visible.
 - **Review** - Historical daily notes on a date rail, with framed sections, full weekday names, and monochrome dashboard heading icons. Click a section title, such as Tasks or Trackers, to open that date's source note at the matching heading.
 
 Review loads ten notes at a time and remains read-only. Timeline reads saved activities and calendar snapshots without automatically fetching or saving new calendar events.
 
+The dashboard header has two actions. **Refresh** reloads the current tab at today, and **Open daily note** opens the note for the date shown in the header.
+
 #### Task Planner
 
 Use **Open manager panel** on a daily note to plan the next item for in-progress media.
+
+Enter an amount in **Expense:** or use **Add** to add an amount to the existing total. **Save** records the amount as a number in the daily note’s `expense` property.
 
 The planner:
 
@@ -146,7 +150,7 @@ The monthly Markdown notes in the configured **Settings → Daily Dashboard → 
 - Click the timeline dot to edit an activity title or time. Times use 24-hour HH:mm notation in the dashboard and Log. Apple Calendar snapshots remain managed by calendar refresh.
 - Timeline edit windows provide −/+ 30-minute time controls and `[[` note suggestions. Logged entries also provide a delete action; other timeline sources remain read-only.
 - Timeline entries display as compact, single-time activities. Existing Markdown ranges are preserved but shown at their starting time.
-- The three-day Timeline view reserves space for complete `HH:mm` timestamps in every day column, including yesterday and tomorrow.
+- The Timeline view reserves space for complete `HH:mm` timestamps in every day column.
 - The timeline line and dot use the activity's linked note color when available. Set the note's `color` to a CSS value such as `"#0088FF"`, or choose a color note with a valid `code` property. Quote hex values in YAML because `#` starts a comment. Note color changes update the open dashboard immediately. If the primary link has no color, the first attached note with a color supplies it.
 - Under **Settings → Manager → Daily Dashboard → Folder colors**, choose your **Colors folder** first. The folder fields suggest vault folders, and the color field suggests Markdown notes from the selected Colors folder and its subfolders. Color notes use their `code` property. You can also enter a CSS color. The rule applies to linked notes in the chosen folder and its subfolders. A note's own `color` wins, followed by the closest folder rule with a valid color. The Colors folder and rules are saved in the vault's local plugin settings. Refresh the dashboard after editing folder rules.
 - Wikilinks in timeline activity titles are clickable internal links with their brackets hidden. Link aliases and heading or block references are supported; editing retains the original Markdown syntax.
@@ -217,6 +221,8 @@ The compact dashboard-inspired layout uses small cover cards, dense responsive g
 - The default status filter is In progress. The All view groups in-progress items by media type: Games, Books, Anime, and Movies.
 - Completed items are sorted by finished date, newest first, and grouped by month in the grid.
 - Games provide Grid and Showcase views. Showcase displays completed games ordered by finished date, newest first.
+- In the Games grid, choose **Group by platform** to see games under each platform listed on their note. Games with no platform appear under **Platform not set**.
+- Game cards display a **DLC** badge on the cover for notes with `dlc: true` and show the `version` as **Ver. 1.1** when provided. Store versions such as `1.10` as text to keep the trailing zero.
 - Showcase uses covers in a carousel, with swipe, drag, keyboard, button, and slider controls. It automatically advances every five seconds, loops, and respects reduced-motion preferences.
 - On supported desktop versions, the Media Library refresh button starts a PSN play-data sync. Review the sync preview before applying any note updates; applied updates refresh the library automatically.
 - From the Games tab, use **Sync Steam** to fetch Steam playtime or **Import Nintendo** to paste Nintendo play-history JSON. Both use the same review step and only update existing matching notes.
@@ -229,11 +235,13 @@ Status conventions:
 
 ### Schedule
 
-Use the **Schedule** button in the Media Library header or run **Schedule: Open panel** to open Schedule in its own workspace tab. The timeline groups date dots by Monday-start weeks. Scroll left or right, use the arrows to move a week at a time, or jump with the date picker and **Today** button. A vertical line marks today when it is in view.
+Use the **Schedule** button in the Media Library header or run **Schedule: Open panel** to open Schedule in its own workspace tab. Weeks start on Sunday, and weekly dividers align with the Sunday date dots. Scroll left or right, use the arrows to move a week at a time, or jump with the date picker and **Today** button. A vertical line marks today when it is in view.
 
-Multi-day bars run from the start-date dot to the target-date dot. Finished bars end at the recorded completion date, and single-day plans occupy one date column. Bars show the note’s cover when available. Click a bar to open its note or use its calendar button to edit the dates. Editing a finished bar updates the selected period in the note’s history.
+Multi-day bars run from the start-date dot to the target-date dot. Finished bars end at the recorded completion date, and single-day plans occupy one date column. Bars show the note’s cover when available and use the same folder color rules and per-note color overrides as the Timeline. Active bars use that color for the fill. Finished bars use it for the outline and take their neutral fill from the Obsidian theme. Click a bar to open its note or use its calendar button to edit the dates. Editing a finished bar updates the selected period in the note’s history.
 
-Choose **Manage schedule** to search for a game, book, anime, or movie by title or alias. You can also choose **Manage schedule** from a media card’s menu. Select a start date and an optional target date, then save. The plan is stored in the selected note’s `start` and `target` properties. Completion dates and history are preserved when editing a plan.
+Choose **Manage schedule** to browse covers and search in-progress games, books, anime, and movies by title or alias. The picker uses `status: false`, like the Daily Note Planner. You can also choose **Manage schedule** from a media card’s menu. Select a start date and an optional target date, then save. The plan is stored in the selected note’s `start` and `target` properties. Completion dates and history are preserved when editing a plan.
+
+Saving in the schedule modal adds any missing `start`, `target`, and `history` properties. Dates go immediately after `status`, or before `finished` if `status` is absent. `history` is always the last property, after `tags` when present.
 
 ### PlayStation Sync
 
@@ -247,6 +255,8 @@ This feature requires Obsidian desktop 1.11.4 or later.
 4. Add the NPSSO value and a community-documented PSN OAuth authorization header or client secret to Obsidian's local SecretStorage.
 5. Use the Media Library refresh button, or run **Game Library: Sync PlayStation games**.
 6. Review and select the proposed field changes before applying them.
+
+The preview shows PlayStation artwork when available. Use **Copy ID** on any row to copy its title ID into a note’s `psn_id` property. You can also select and copy the preview text.
 
 | Property | Type | Meaning |
 | --- | --- | --- |

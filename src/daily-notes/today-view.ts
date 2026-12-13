@@ -45,7 +45,7 @@ class TodayView extends ItemView {
     this.contentEl.addClass("manager-today-view");
     const root = this.contentEl.createDiv({ cls: "manager-today-page" + (this.tab === "Stream" ? " manager-stream-page" : "") });
     const now = new Date();
-    const selected = (this.tab === "Stream" ? this.streamDay : this.selectedDay) ?? now;
+    const selected = (this.tab === "Stream" ? this.streamDay : this.tab === "Today" ? this.selectedDay : undefined) ?? now;
     const day = localDay(selected);
     const isToday = day === localDay(now);
     const header = root.createDiv({ cls: "manager-today-header" });
@@ -53,9 +53,26 @@ class TodayView extends ItemView {
     title.createEl("h1", { text: this.tab !== "Today" ? this.tab : isToday ? "Today" : selected.toLocaleDateString("en-US", { weekday: "long" }) });
     title.createDiv({ cls: "manager-today-muted", text: selected.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + "  ·  Week " + isoWeek(selected) });
     const actions = header.createDiv({ cls: "manager-today-actions" });
-    const refresh = actions.createEl("button", { attr: { title: "Refresh", "aria-label": "Refresh" } });
+    const refresh = actions.createEl("button", { attr: { title: "Refresh and return to today", "aria-label": "Refresh and return to today" } });
     setIcon(refresh, "refresh-cw");
-    refresh.onclick = () => void this.refresh();
+    refresh.onclick = () => {
+      this.selectedDay = undefined;
+      this.streamDay = undefined;
+      void this.refresh();
+    };
+    const matchingNotes = () => this.app.vault.getMarkdownFiles().filter(file =>
+      file.basename === day && isDailyNote(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}));
+    const openLabel = `Open daily note for ${day}`;
+    const open = actions.createEl("button", { attr: { title: openLabel, "aria-label": openLabel } });
+    setIcon(open, "calendar-check");
+    open.onclick = () => {
+      const files = matchingNotes();
+      if (files.length !== 1) {
+        new Notice(files.length ? `Multiple daily notes match ${day}.` : `No daily note exists for ${day}.`);
+        return;
+      }
+      void this.app.workspace.getLeaf(true).openFile(files[0]);
+    };
     const nav = root.createDiv({ cls: "manager-today-tabs", attr: { role: "group", "aria-label": "Daily dashboard views" } });
     for (const name of ["Today", "Stream", "Review"] as const) {
       const label = name === "Stream" ? "Timeline" : name;
@@ -68,11 +85,6 @@ class TodayView extends ItemView {
       };
     }
     if (this.tab === "Stream") {
-      if (!isToday) {
-        const today = actions.createEl("button", { attr: { title: "Go to today", "aria-label": "Go to today" } });
-        setIcon(today, "calendar-days");
-        today.onclick = () => { this.streamDay = undefined; void this.refresh(); };
-      }
       renderTimelineStream(this.app, root, scope, selected, now, this.notes, this.getCoverField, amount => {
         this.streamDay = shiftStreamDay(selected, amount);
         void this.refresh();
@@ -82,11 +94,6 @@ class TodayView extends ItemView {
     if (this.tab !== "Today") {
       await renderJournalReview(this.app, root, scope, () => generation === this.generation);
       return;
-    }
-    if (!isToday) {
-      const today = actions.createEl("button", { attr: { title: "Go to today", "aria-label": "Go to today" } })
-      setIcon(today, "calendar-days");
-      today.onclick = () => { this.selectedDay = undefined; void this.refresh(); };
     }
     const calendar = root.createDiv({ cls: "manager-today-calendar" });
     const shift = (amount: number) => {
@@ -145,12 +152,12 @@ class TodayView extends ItemView {
         start.value = shiftJottingTime(start.value, amount, defaultJottingTime(new Date()));
         remember();
       };
-      const earlier = timing.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes earlier", "aria-label": "30 minutes earlier" } });
+      const earlier = timing.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "15 minutes earlier", "aria-label": "15 minutes earlier" } });
       setIcon(earlier, "minus");
-      earlier.onclick = () => shiftTime(-30);
-      const later = timing.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes later", "aria-label": "30 minutes later" } });
+      earlier.onclick = () => shiftTime(-15);
+      const later = timing.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "15 minutes later", "aria-label": "15 minutes later" } });
       setIcon(later, "plus");
-      later.onclick = () => shiftTime(30);
+      later.onclick = () => shiftTime(15);
       const remember = () => {
         this.draftTiming = timed ? { day, start: start.value } : undefined;
       };
@@ -212,16 +219,13 @@ class TodayView extends ItemView {
         }
       };
     }
-    const files = this.app.vault.getMarkdownFiles().filter(file => file.basename === day && isDailyNote(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}));
+    const files = matchingNotes();
     if (files.length !== 1) {
       root.createEl("p", { text: files.length ? "Multiple daily notes match this date. Open the intended note and resolve the duplicate date before using this dashboard." : "No daily note exists for this date. Create a note with type: [[🗓️]], then refresh." });
       root.appendChild(timeline);
       return;
     }
     const file = files[0];
-    const open = actions.createEl("button", { attr: { title: "Open daily note", "aria-label": "Open daily note" } })
-    setIcon(open, "calendar-check");
-    open.onclick = () => void this.app.workspace.getLeaf(true).openFile(file);
 
     try {
       let source = await this.app.vault.read(file);

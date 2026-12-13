@@ -1,5 +1,5 @@
 import { deepStrictEqual, throws } from "node:assert";
-import { completePlannedPeriod, readSchedulePlan, updateHistoricalPeriod, scheduleDate, scheduleSpans, scheduleWeekStart, shiftScheduleDate, toScheduleItem, updateSchedulePeriod } from "./schedule-model";
+import { completePlannedPeriod, orderScheduleProperties, readSchedulePlan, updateHistoricalPeriod, scheduleDate, scheduleSpans, scheduleWeekStart, shiftScheduleDate, toScheduleItem, updateSchedulePeriod } from "./schedule-model";
 
 function equal(actual: unknown, expected: unknown, label: string): void {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
@@ -59,8 +59,9 @@ deepStrictEqual(spans?.map(({ item, period, firstDay, lastDay, row, continuesBef
 ]);
 const clipped = scheduleSpans([dated], "2027-01-01", 1).get("books")?.find(span => !span.period.historical);
 deepStrictEqual(clipped && [clipped.firstDay, clipped.lastDay, clipped.continuesBefore, clipped.continuesAfter], [0, 0, true, true]);
-deepStrictEqual(scheduleWeekStart("2027-01-03"), "2026-12-28");
-deepStrictEqual(scheduleWeekStart("2027-01-04"), "2027-01-04");
+deepStrictEqual(scheduleWeekStart("2027-01-02"), "2026-12-27");
+deepStrictEqual(scheduleWeekStart("2027-01-03"), "2027-01-03");
+deepStrictEqual(scheduleWeekStart("2027-01-04"), "2027-01-03");
 deepStrictEqual(shiftScheduleDate("2026-03-09", -2), "2026-03-07");
 deepStrictEqual(shiftScheduleDate("2028-02-28", 1), "2028-02-29");
 const archived = { start: "2026-11-25", schedule_history: ["keep", { start: "[[2026-11-01]]", end: "2026-11-30", custom: 1 }] };
@@ -71,4 +72,19 @@ throws(() => updateHistoricalPeriod(archived, original, "2026-11-04"), /changed/
 const stringHistory = { history: ["2026-11-01/2026-11-30"] };
 updateHistoricalPeriod(stringHistory, original, "2026-11-04", "2026-11-05");
 deepStrictEqual(stringHistory.history, ["2026-11-04/2026-11-05"]);
+const ordered = { history: ["2026-11-01/2026-11-30"], type: "game", status: false, finished: null, tags: ["example"] };
+updateSchedulePeriod(ordered, "2026-12-03");
+orderScheduleProperties(ordered);
+equal(ordered, {
+  type: "game", status: false, start: "2026-12-03", target: null,
+  finished: null, tags: ["example"], history: ["2026-11-01/2026-11-30"]
+}, "Put dates between status and finished and keep history after tags");
+const withoutTags = { finished: true, custom: { keep: true }, schedule_history: ["2026-12-11"] };
+orderScheduleProperties(withoutTags);
+equal(withoutTags, {
+  start: null, target: null, finished: true, custom: { keep: true }, history: ["2026-12-11"]
+}, "Add missing date fields before finished and put legacy history last");
+const withoutSchedule = { type: "game", status: false };
+orderScheduleProperties(withoutSchedule);
+equal(withoutSchedule, { type: "game", status: false, start: null, target: null, history: [] }, "Add missing schedule properties");
 console.log("Schedule model tests passed.");

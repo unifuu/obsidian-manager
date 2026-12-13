@@ -35,7 +35,7 @@ export function shiftScheduleDate(value: string, days: number): string {
 
 export function scheduleWeekStart(value: string): string {
   const weekday = new Date(`${value}T00:00:00Z`).getUTCDay();
-  return shiftScheduleDate(value, -((weekday + 6) % DAYS_PER_WEEK));
+  return shiftScheduleDate(value, -weekday);
 }
 
 export function scheduleDayOffset(start: string, date: string): number {
@@ -209,6 +209,26 @@ export function updateHistoricalPeriod(properties: Frontmatter, previous: Schedu
     if (target) entry[key] = writeScheduleDate(entry[key], target);
     else { delete entry.target; delete entry.end; }
   }
+}
+
+export function orderScheduleProperties(properties: Frontmatter): void {
+  const start = properties.start ?? properties.schedule_start ?? null;
+  const target = properties.target ?? properties.schedule_end ?? null;
+  const history = properties.history ?? properties.schedule_history ?? [];
+  if (properties.start == null) delete properties.schedule_start;
+  if (properties.target == null) delete properties.schedule_end;
+  if (properties.history == null) delete properties.schedule_history;
+
+  const entries = Object.entries(properties).filter(([key]) => !["start", "target", "history"].includes(key));
+  const status = entries.findIndex(([key]) => key === "status");
+  const finished = entries.findIndex(([key]) => key === "finished");
+  const tags = entries.findIndex(([key]) => key === "tags");
+  const index = status >= 0 ? status + 1 : finished >= 0 ? finished : tags >= 0 ? tags : entries.length;
+  entries.splice(index, 0, ["start", start], ["target", target]);
+  entries.push(["history", history]);
+
+  for (const key of Object.keys(properties)) delete properties[key];
+  Object.assign(properties, Object.fromEntries(entries));
 }
 
 export function completePlannedPeriod(properties: Frontmatter, completedOn: string): void {

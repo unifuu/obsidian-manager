@@ -4,6 +4,7 @@ export interface PsnGame {
   id: string;
   title: string;
   aliases: string[];
+  coverUrl?: string;
   hours?: number;
   lastPlayed?: string;
 }

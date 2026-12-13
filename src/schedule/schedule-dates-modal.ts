@@ -1,6 +1,6 @@
 import { App, Modal, Notice, TFile } from "obsidian";
 import { localDate } from "../media-library/matching";
-import { readSchedulePlan, SchedulePeriod, updateHistoricalPeriod, updateSchedulePeriod } from "./schedule-model";
+import { orderScheduleProperties, readSchedulePlan, SchedulePeriod, updateHistoricalPeriod, updateSchedulePeriod } from "./schedule-model";
 
 export class ScheduleDatesModal extends Modal {
   constructor(app: App, private file: TFile, private title: string, private onSaved: () => void, private history?: SchedulePeriod) {
@@ -30,6 +30,7 @@ export class ScheduleDatesModal extends Modal {
         await this.app.fileManager.processFrontMatter(this.file, properties => {
           if (this.history) updateHistoricalPeriod(properties, this.history, startDate, targetDate);
           else updateSchedulePeriod(properties, startDate, targetDate);
+          orderScheduleProperties(properties);
         });
       } catch (error) {
         new Notice(`Could not save plan. ${error instanceof Error ? error.message : String(error)}`);

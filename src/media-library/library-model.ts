@@ -14,6 +14,8 @@ export interface LibraryItem {
   originFlags: { emoji: string; label: string }[];
   creators: string[];
   status: LibraryStatus;
+  isDlc?: boolean;
+  version?: string;
   playtime?: number;
   lastPlayed?: string;
   released?: string;
@@ -144,6 +146,8 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
   const chapters = numeric(properties.chapters);
   const episodes = numeric(properties.episodes);
   const progress = numeric(properties.progress);
+  const isDlc = kind === "game" && properties.dlc === true;
+  const version = properties.version;
   return {
     kind, path, title: labelValues(properties.title)[0] || basename,
     aliases: [...new Set([basename, ...labelValues(properties.aliases)])],
@@ -152,6 +156,7 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
     originFlags: originFlags(properties.origin),
     creators: [...new Set(labelValues(properties[kind === "movie" ? "director" : kind === "book" ? "author" : "studio"]))],
     status: libraryStatus(properties),
+    ...(isDlc ? { isDlc, version: typeof version === "number" && Number.isFinite(version) ? String(version) : labelValues(version)[0] } : {}),
     playtime: combinedPlaytime(properties, kind), lastPlayed: latestPlayDate(properties, kind),
     released: dateValue(properties.released), finished: dateValue(properties.finished), synced: dateValue(properties.synced),
     progress: kind === "movie" || progress === undefined ? undefined : Math.floor(progress),
@@ -206,6 +211,24 @@ export function filterLibrary(games: LibraryItem[], options: { query: string; st
 
 export function defaultLibrarySort(tab: MediaKind | "all", status: LibraryStatus | "all"): LibrarySort {
   return status === "completed" ? "finished" : tab === "all" ? "type" : "title";
+}
+
+export function platformGroups(items: LibraryItem[], platformFilter: string): { platform: string | undefined; items: LibraryItem[] }[] {
+  const groups = new Map<string | undefined, LibraryItem[]>();
+  for (const item of items) {
+    const platforms = item.platforms.length ? item.platforms : [undefined];
+    for (const platform of platforms) {
+      if (platformFilter && platform !== platformFilter) continue;
+      const group = groups.get(platform) ?? [];
+      group.push(item);
+      groups.set(platform, group);
+    }
+  }
+  return [...groups].sort(([left], [right]) => {
+    if (left === undefined) return 1;
+    if (right === undefined) return -1;
+    return left.localeCompare(right);
+  }).map(([platform, items]) => ({ platform, items }));
 }
 
 // Keep dates newest first within each calendar month, without inventing a

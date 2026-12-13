@@ -11,16 +11,14 @@ export function shiftStreamDay(date: Date, amount: number): Date {
   return shifted;
 }
 
-export function streamDays(center: Date): Date[] {
-  return [-1, 0, 1].map(offset => shiftStreamDay(center, offset));
-}
+const DAYS_PER_BATCH = 7;
 
 export function renderTimelineStream(
-  app: App, root: HTMLElement, scope: Component, center: Date, today: Date,
+  app: App, root: HTMLElement, scope: Component, latest: Date, today: Date,
   notes: NoteTimeline, getCoverField: () => string, shift: (days: number) => void,
   getTimelineColors?: () => TimelineColorOptions
 ): void {
-  const days = streamDays(center);
+  let earliest = shiftStreamDay(latest, 1 - DAYS_PER_BATCH);
   const todayKey = localDay(today);
   const names = new Map([
     [localDay(shiftStreamDay(today, -1)), "Yesterday"],
@@ -36,12 +34,10 @@ export function renderTimelineStream(
     button.onclick = () => shift(amount);
   };
   arrow(-1, "Previous day", "chevron-left");
-  const format = (date: Date) => date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  navigation.createSpan({ cls: "manager-today-muted", text: format(days[0]) + " · " + format(days[2]) });
   arrow(1, "Next day", "chevron-right");
 
-  const columns = root.createDiv({ cls: "manager-stream-columns", attr: { role: "group", "aria-label": "Three-day timeline" } });
-  for (const day of days) {
+  const columns = root.createDiv({ cls: "manager-stream-columns", attr: { role: "region", "aria-label": "Scrollable daily timelines", tabindex: "0" } });
+  const renderDay = (day: Date): HTMLElement => {
     const key = localDay(day);
     const isToday = key === todayKey;
     const name = names.get(key) ?? day.toLocaleDateString("en-US", { weekday: "long" });
@@ -55,9 +51,18 @@ export function renderTimelineStream(
     // Stream uses the saved timeline for each date. Do not fetch Calendar or write
     // schedule snapshots simply because the comparison is opened or shifted.
     renderDailyTimeline(app, column, scope, day, notes, null, getCoverField, getTimelineColors);
+    return column;
+  };
+  for (let offset = 0; offset < DAYS_PER_BATCH; offset++) {
+    renderDay(shiftStreamDay(earliest, offset));
   }
-  // Keep the center day visible when a narrow pane needs horizontal scrolling.
-  if (columns.scrollWidth > columns.clientWidth) {
-    columns.scrollLeft = (columns.scrollWidth - columns.clientWidth) / 2;
-  }
+  columns.scrollLeft = columns.scrollWidth;
+  columns.onscroll = () => {
+    if (columns.scrollLeft > 0 || columns.clientWidth === 0) return;
+    const previousWidth = columns.scrollWidth;
+    earliest = shiftStreamDay(earliest, -DAYS_PER_BATCH);
+    const older = Array.from({ length: DAYS_PER_BATCH }, (_, offset) => renderDay(shiftStreamDay(earliest, offset)));
+    columns.prepend(...older);
+    columns.scrollLeft = columns.scrollWidth - previousWidth;
+  };
 }
