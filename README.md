@@ -38,6 +38,10 @@ Root-level Markdown notes are processed in this order:
 
 Click or double-click a Markdown note in the File Explorer to focus its existing tab if it is already open, even when the current tab is pinned. Unopened notes follow Obsidian’s normal behavior. Modifier clicks (such as Cmd/Ctrl-click to open another tab) and other sidebar actions retain their native behavior. Existing duplicate tabs are not closed.
 
+### Note Link Emoji
+
+Set a note's `emoji` property to show it before links to that note in Reading view and Live Preview. For example, a note named Example with `emoji: 📰` makes `[[Example]]` appear as **📰 Example**. The underline includes the emoji, and you can click it to open the linked note. Wikilink aliases and Markdown-style link labels keep their text after the prefix. The saved Markdown stays intact.
+
 ### Cover Preview
 
 Typing `[[` in the Markdown editor or dashboard Log shows compact cover thumbnails beside matching notes when a cover is available. The title and folder location are stacked in a text column beside the vertically centered cover, including in native suggestion layouts. Suggestions without covers remain text-only, and normal selection and keyboard navigation are preserved. Log and supported native wikilink suggestions show case-insensitive contiguous title matches (including native aliases) when available. If none exist, literal path matches are used, then fuzzy matches as a fallback. All results within the selected set use the same recency order: recently opened notes first in Obsidian’s history order, then other notes by modification time, newest first. All direct title matches have equal relevance regardless of where the query appears in the title. With no query, the same recency order applies to all notes. Native ignored-file downranking is preserved. Native aliases, heading and block navigation remain intact; unfamiliar native suggestion implementations fall back to Obsidian’s default ranking.
@@ -109,8 +113,8 @@ Daily Note features are centered around notes marked with `type: [[🗓️]]`.
 
 Use **Open Today dashboard** or the calendar-check ribbon icon to open the focused daily view.
 
-- Browse dates with a compact weekly calendar strip and return to today.
-- **Log** captures a quick note directly in the selected date's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
+- Select a date in the weekly calendar strip or use the arrows to move one day at a time. The refresh button returns to today.
+- **Create a log** in the Timeline header focuses the **Log** composer for the selected date. Log captures a quick note directly in that date's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
 - Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. Use the clock icon to record an earlier activity at one time. The default is the most recent completed half-hour (for example, at 14:34 it is 14:30). Use the −/+ controls to move the selected time by 15 minutes, choose a half-hour suggestion, or enter exact minutes. Select an earlier date to add an entry to that day.
 - **Timeline** orders entries by their timestamp, newest first. It immediately reorders after a new entry or an edited timestamp.
 - **Tasks** displays open tasks on the left and checked tasks on the right, with a subtle center divider, compact rows, and completion counts. Check or uncheck tasks directly; the dashboard saves the checkbox to the daily note and moves the task between columns without reloading the view.
@@ -150,9 +154,12 @@ The monthly Markdown notes in the configured **Settings → Daily Dashboard → 
 - Click the timeline dot to edit an activity title or time. Times use 24-hour HH:mm notation in the dashboard and Log. Apple Calendar snapshots remain managed by calendar refresh.
 - Timeline edit windows provide −/+ 30-minute time controls and `[[` note suggestions. Logged entries also provide a delete action; other timeline sources remain read-only.
 - Timeline entries display as compact, single-time activities. Existing Markdown ranges are preserved but shown at their starting time.
+- The Timeline centers each duration label between the two consecutive timestamps it measures. All-day entries are excluded. Summary totals credit each gap to the activity at its start.
+- Open **Summary** to see daily totals by linked note. The summary uses the primary note or the first resolvable attachment. Unlinked activities have their own row, and entries at the same time that point to different notes share an interval under **Simultaneous activities**.
 - The Timeline view reserves space for complete `HH:mm` timestamps in every day column.
 - The timeline line and dot use the activity's linked note color when available. Set the note's `color` to a CSS value such as `"#0088FF"`, or choose a color note with a valid `code` property. Quote hex values in YAML because `#` starts a comment. Note color changes update the open dashboard immediately. If the primary link has no color, the first attached note with a color supplies it.
-- Under **Settings → Manager → Daily Dashboard → Folder colors**, choose your **Colors folder** first. The folder fields suggest vault folders, and the color field suggests Markdown notes from the selected Colors folder and its subfolders. Color notes use their `code` property. You can also enter a CSS color. The rule applies to linked notes in the chosen folder and its subfolders. A note's own `color` wins, followed by the closest folder rule with a valid color. The Colors folder and rules are saved in the vault's local plugin settings. Refresh the dashboard after editing folder rules.
+- Under **Settings → Manager → Daily Dashboard → Folder colors**, set a color, an emoji, or both for a folder and its subfolders. Choose a **Colors folder** to get color note suggestions. Color notes use their `code` property, and you can also enter a CSS color directly. A note's own `color` takes precedence over the closest folder rule with a valid color. The Colors folder and rules are saved in the vault's local plugin settings. Refresh the dashboard after editing the rules.
+- The closest folder rule with an emoji adds it to the start of Timeline note links whose filenames have no emoji. Clicking the emoji opens the same note as the link label.
 - Wikilinks in timeline activity titles are clickable internal links with their brackets hidden. Link aliases and heading or block references are supported; editing retains the original Markdown syntax.
 - Open the timeline editor to attach a related note. Choose a suggestion based on the activity text or use **Link note** to search. Attached notes appear beneath the activity and are saved as Markdown wikilinks for backlinks. Type `[[` in Log or the editor to insert an inline link.
 - Log saves a timestamped entry in the monthly note. Backdated entries are stored as `13:00 · Example activity` under the selected date. The text and wikilinks are retained.
@@ -174,10 +181,10 @@ Apple Calendar is available on macOS with the optional helper app:
 
 1. Build with Xcode Command Line Tools.
 2. Deploy with `./deploy.sh`, or copy `build/Manager Calendar.app` alongside `main.js`.
-3. Select **Connect Apple Calendar** in the Today dashboard.
+3. Open the Today dashboard's **More options** menu and select **Connect Apple Calendar**.
 4. Grant Calendar access to **Manager Calendar**.
 
-The helper reads all-day, overlapping, and recurring events for the selected date, and saves the schedule snapshot to the monthly timeline. Use **Refresh schedule** to refresh it or **Disconnect** to stop fetching events. The saved schedule can still be read from Markdown.
+The helper reads all-day, overlapping, and recurring events for the selected date, and saves the schedule snapshot to the monthly timeline. Use **Refresh schedule** or **Disconnect Apple Calendar** in the same menu. The saved schedule can still be read from Markdown.
 
 #### Journals Feed
 
@@ -208,6 +215,8 @@ The All view combines totals, completion statistics, category counts, and search
 
 The compact dashboard-inspired layout uses small cover cards, dense responsive grids, and lightweight category and status tabs so more media is visible at once while retaining the existing card metadata and actions.
 
+On phones, the Media Library shows two cards per row. Swipe the category and status rows to see more options. Search is always visible, and **Filters** opens sorting, grouping, and layout controls.
+
 | Category | Note type | Card details |
 | --- | --- | --- |
 | Games | `[[🎮]]` or `type: game` | Platforms, playtime, last played, chapter progress, PSN state |
@@ -221,10 +230,12 @@ The compact dashboard-inspired layout uses small cover cards, dense responsive g
 - The default status filter is In progress. The All view groups in-progress items by media type: Games, Books, Anime, and Movies.
 - Completed items are sorted by finished date, newest first, and grouped by month in the grid.
 - Games provide Grid and Showcase views. Showcase displays completed games ordered by finished date, newest first.
+- In the Games tab, **Library statistics** ranks platforms and origins by game count and lists the most-played games.
 - In the Games grid, choose **Group by platform** to see games under each platform listed on their note. Games with no platform appear under **Platform not set**.
+- In the Books grid, choose **Group by category** to group books by their `category` property. Books with several categories appear in each group. Books without a category appear under **Uncategorized**.
 - Game cards display a **DLC** badge on the cover for notes with `dlc: true` and show the `version` as **Ver. 1.1** when provided. Store versions such as `1.10` as text to keep the trailing zero.
 - Showcase uses covers in a carousel, with swipe, drag, keyboard, button, and slider controls. It automatically advances every five seconds, loops, and respects reduced-motion preferences.
-- On supported desktop versions, the Media Library refresh button starts a PSN play-data sync. Review the sync preview before applying any note updates; applied updates refresh the library automatically.
+- On supported desktop versions, the Games tab’s refresh button starts a PSN play-data sync. Refresh on other tabs reloads the library. Review the sync preview before applying note updates. Applied updates refresh the library automatically.
 - From the Games tab, use **Sync Steam** to fetch Steam playtime or **Import Nintendo** to paste Nintendo play-history JSON. Both use the same review step and only update existing matching notes.
 
 Status conventions:
@@ -236,6 +247,8 @@ Status conventions:
 ### Schedule
 
 Use the **Schedule** button in the Media Library header or run **Schedule: Open panel** to open Schedule in its own workspace tab. Weeks start on Sunday, and weekly dividers align with the Sunday date dots. Scroll left or right, use the arrows to move a week at a time, or jump with the date picker and **Today** button. A vertical line marks today when it is in view.
+
+Schedule keeps your place in the timeline when you open a note and return to the tab.
 
 Multi-day bars run from the start-date dot to the target-date dot. Finished bars end at the recorded completion date, and single-day plans occupy one date column. Bars show the note’s cover when available and use the same folder color rules and per-note color overrides as the Timeline. Active bars use that color for the fill. Finished bars use it for the outline and take their neutral fill from the Obsidian theme. Click a bar to open its note or use its calendar button to edit the dates. Editing a finished bar updates the selected period in the note’s history.
 
@@ -253,7 +266,7 @@ This feature requires Obsidian desktop 1.11.4 or later.
 2. Sign in to PlayStation in your browser.
 3. Copy the `npsso` value from Sony's NPSSO endpoint.
 4. Add the NPSSO value and a community-documented PSN OAuth authorization header or client secret to Obsidian's local SecretStorage.
-5. Use the Media Library refresh button, or run **Game Library: Sync PlayStation games**.
+5. Use the refresh button on the Games tab, or run **Game Library: Sync PlayStation games**.
 6. Review and select the proposed field changes before applying them.
 
 The preview shows PlayStation artwork when available. Use **Copy ID** on any row to copy its title ID into a note’s `psn_id` property. You can also select and copy the preview text.

@@ -2,6 +2,19 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.23
+
+- Added optional folder emoji to Timeline links and removed numbered labels from the folder rules settings.
+- Changed the Today dashboard's date arrows to move one day at a time.
+- Replaced the Timeline header's Apple Calendar controls with a Create a log button and moved the calendar controls to the Today dashboard's More options menu.
+- Added clickable, underlined emoji prefixes to internal note links in Reading view and Live Preview using the destination note’s `emoji` property.
+- Added daily Timeline durations centered between consecutive timestamps and a summary by linked note.
+- Simplified the mobile Media Library with two-column cards, swipeable tabs, and collapsible filters.
+- Limited refresh-triggered PlayStation sync to the Media Library’s Games tab.
+- Added a Games by origin ranking to Media Library statistics.
+- Preserved the Schedule timeline position when returning from an open note.
+- Added a Group by category option to the Media Library’s Books grid.
+
 ## 0.1.22
 
 - Fixed the Traditional Chinese alias for Ghost of Tsushima: Director’s Cut and made game title lookup tolerate punctuation variations.

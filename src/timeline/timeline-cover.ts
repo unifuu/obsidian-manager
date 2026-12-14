@@ -3,7 +3,7 @@ import { noteCoverUrl } from "../cover-preview/cover-thumbnail";
 import { wikiLinkContents } from "./related-note-matches";
 import { FolderColorRule, folderColorChoices } from "./folder-colors";
 
-function linkedActivityNote(app: App, link: string, sourcePath: string): TFile | null {
+export function linkedActivityNote(app: App, link: string, sourcePath: string): TFile | null {
   const target = link.split(/[|#]/, 1)[0].trim();
   if (!target) return null;
   const note = app.metadataCache.getFirstLinkpathDest(target, sourcePath);
@@ -18,6 +18,17 @@ function activityNote(app: App, title: string, path: string, sourcePath: string)
     if (note) return note;
   }
   return null;
+}
+
+export function timelineActivityNotePath(
+  app: App, title: string, path: string, sourcePath: string, relatedNotes: readonly string[]
+): string | null {
+  let note = activityNote(app, title, path, sourcePath);
+  for (const link of relatedNotes) {
+    if (note) break;
+    note = linkedActivityNote(app, link, sourcePath);
+  }
+  return note?.path ?? null;
 }
 
 /** Resolve explicit activity notes and embedded wikilinks relative to the monthly note. */

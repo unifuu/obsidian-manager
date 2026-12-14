@@ -1,6 +1,6 @@
 import { ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { localDate, MediaKind } from "./matching";
-import { completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
+import { bookCategoryGroups, completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
 
 import { renderShowcase } from "./showcase-view";
 import { coverUrl, CATEGORIES, mediaFolderPaths, MediaFolderSetting, mediaNotes } from "./library-notes";
@@ -29,7 +29,8 @@ interface LibraryActions {
 
 class GameLibraryView extends ItemView {
   private showcase = false;
-  private groupGamesByPlatform = false;
+  private groupCards = { game: false, book: false };
+  private filtersExpanded = false;
   private showcasePath?: string;
   private showcaseFilters: Filters = { ...newFilters("game"), status: "completed", sort: "finished" };
   private entries: LibraryItem[] = [];
@@ -106,7 +107,7 @@ class GameLibraryView extends ItemView {
 
   private renderHeaderActions(): void {
     this.headerActions.empty();
-    const syncsPsn = this.actions.canSync();
+    const syncsPsn = this.kind === "game" && this.actions.canSync();
     if (this.kind === "game") {
       if (syncsPsn) {
         const steam = this.headerActions.createEl("button", { text: "Sync Steam" });
@@ -206,16 +207,21 @@ class GameLibraryView extends ItemView {
     const stats = this.summaryEl.createEl("details", { cls: "manager-library-stats" });
     stats.createEl("summary", { text: "Library statistics" });
     const breakdown = stats.createDiv({ cls: "manager-library-breakdown" });
-    const platforms = breakdown.createDiv();
-    platforms.createEl("h4", { text: isGame ? "Games by platform" : `${this.category.label} by origin` });
-    const distribution = isGame ? summary.platforms : originCounts(this.entries);
-    for (const [platform, count] of distribution) {
-      const row = platforms.createDiv({ cls: "manager-library-stat-row" });
-      row.createSpan({ text: platform }); row.createSpan({ text: String(count) });
-      const bar = platforms.createEl("progress", { attr: { max: String(Math.max(1, summary.total)), value: String(count), "aria-label": `${platform}: ${count} entries` } });
-      bar.addClass("manager-library-bar");
-    }
-    if (!distribution.length) platforms.createEl("p", { text: isGame ? "No platform data." : "No origin data.", cls: "manager-library-muted" });
+    const renderCounts = (heading: string, counts: [string, number][], emptyMessage: string) => {
+      const section = breakdown.createDiv();
+      section.createEl("h4", { text: heading });
+      for (const [label, count] of counts) {
+        const row = section.createDiv({ cls: "manager-library-stat-row" });
+        row.createSpan({ text: label });
+        row.createSpan({ text: String(count) });
+        section.createEl("progress", { cls: "manager-library-bar", attr: {
+          max: String(Math.max(1, summary.total)), value: String(count), "aria-label": `${label}: ${count} entries`
+        } });
+      }
+      if (!counts.length) section.createEl("p", { text: emptyMessage, cls: "manager-library-muted" });
+    };
+    if (isGame) renderCounts("Games by platform", summary.platforms, "No platform data.");
+    renderCounts(`${this.category.label} by origin`, originCounts(this.entries), "No origin data.");
     const most = breakdown.createDiv(); most.createEl("h4", { text: isGame ? "Most played" : "Highest rated" });
     const ranked = filterLibrary(this.entries, { query: "", status: "all", platform: "", sort: isGame ? "playtime" : "rating" }).filter((game) => isGame ? game.playtime !== undefined : game.ratingValue !== undefined).slice(0, 5);
     for (const game of ranked) {
@@ -251,9 +257,17 @@ class GameLibraryView extends ItemView {
     search.value = this.filter.query;
     search.addEventListener("input", () => { this.filter.query = search.value; this.renderCards(); });
     if (focusedSearch) search.focus();
+    const toggle = filters.createEl("button", { cls: "manager-library-filter-toggle", text: "Filters", attr: { "aria-expanded": String(this.filtersExpanded) } });
+    const options = filters.createDiv({ cls: "manager-library-filter-options", attr: { role: "group", "aria-label": "Filters, sort, and layout" } });
+    options.toggleClass("is-expanded", this.filtersExpanded);
+    toggle.onclick = () => {
+      this.filtersExpanded = !this.filtersExpanded;
+      toggle.setAttribute("aria-expanded", String(this.filtersExpanded));
+      options.toggleClass("is-expanded", this.filtersExpanded);
+    };
     if (this.kind !== "all") {
       const field = this.kind === "game" ? "platform" : "origin";
-      const platform = filters.createEl("select", { attr: { "aria-label": `Filter by ${field}` } });
+      const platform = options.createEl("select", { attr: { "aria-label": `Filter by ${field}` } });
       platform.createEl("option", { text: `All ${field}s`, value: "" });
       const names = [...new Set(this.entries.flatMap((game) => this.filterValues(game)))].sort((a, b) => a.localeCompare(b));
       for (const name of names) platform.createEl("option", { text: name, value: name });
@@ -261,7 +275,7 @@ class GameLibraryView extends ItemView {
       platform.addEventListener("change", () => { this.filter.platform = platform.value; this.renderCards(); });
     }
     if (this.kind === "game") {
-      const layouts = filters.createDiv({ cls: "manager-library-layouts", attr: { "aria-label": "Library layout" } });
+      const layouts = options.createDiv({ cls: "manager-library-layouts", attr: { "aria-label": "Library layout" } });
       for (const [showcase, label, icon] of [[false, "Grid", "layout-grid"], [true, "Showcase", "gallery-horizontal"]] as const) {
         const button = layouts.createEl("button", { attr: { "aria-pressed": String(this.showcase === showcase), title: label } });
         setIcon(button.createSpan(), icon);
@@ -276,7 +290,7 @@ class GameLibraryView extends ItemView {
         });
       }
     }
-    const sort = filters.createEl("select", { attr: { "aria-label": `Sort ${this.category.label.toLowerCase()}` } });
+    const sort = options.createEl("select", { attr: { "aria-label": `Sort ${this.category.label.toLowerCase()}` } });
     const sorts: [LibrarySort, string][] = this.filter.status === "completed" ? [["finished", "Date finished (newest first)"]] : this.kind === "game" ? GAME_SORT_OPTIONS : [
       ...(this.kind === "all" ? [["type", "Media type"]] as [LibrarySort, string][] : []),
       ["title", "Title (A–Z)"], ["released", "Release date"], ["rating", "Rating"], ["finished", "Date finished"],
@@ -286,13 +300,17 @@ class GameLibraryView extends ItemView {
     sort.value = this.filter.sort;
     sort.disabled = this.filter.status === "completed";
     sort.addEventListener("change", () => { this.filter.sort = sort.value as LibrarySort; this.renderCards(); });
-    if (this.kind === "game" && !this.showcase) {
-      const group = filters.createEl("button", { text: "Group by platform", attr: { "aria-pressed": String(this.groupGamesByPlatform) } });
-      group.toggleClass("mod-cta", this.groupGamesByPlatform);
+    const kind = this.kind;
+    if (kind === "book" || (kind === "game" && !this.showcase)) {
+      const group = options.createEl("button", {
+        text: kind === "book" ? "Group by category" : "Group by platform",
+        attr: { "aria-pressed": String(this.groupCards[kind]) }
+      });
+      group.toggleClass("mod-cta", this.groupCards[kind]);
       group.onclick = () => {
-        this.groupGamesByPlatform = !this.groupGamesByPlatform;
-        group.setAttribute("aria-pressed", String(this.groupGamesByPlatform));
-        group.toggleClass("mod-cta", this.groupGamesByPlatform);
+        const enabled = this.groupCards[kind] = !this.groupCards[kind];
+        group.setAttribute("aria-pressed", String(enabled));
+        group.toggleClass("mod-cta", enabled);
         this.renderCards();
       };
     }
@@ -317,8 +335,10 @@ class GameLibraryView extends ItemView {
       });
       return;
     }
-    if (this.kind === "game" && this.groupGamesByPlatform) {
+    if (this.kind === "game" && this.groupCards.game) {
       for (const group of platformGroups(games, this.filter.platform)) this.renderGroup(group.platform ?? "Platform not set", group.items);
+    } else if (this.kind === "book" && this.groupCards.book) {
+      for (const group of bookCategoryGroups(games)) this.renderGroup(group.category ?? "Uncategorized", group.items);
     } else if (this.filter.status === "completed") {
       for (const group of completionMonthGroups(games)) {
         this.renderGroup(group.month ?? "Unknown finish month", group.items);

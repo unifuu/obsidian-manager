@@ -30,6 +30,7 @@ class ScheduleView extends ItemView {
   private lanes = new Set<ScheduleLane>(LANES.map(lane => lane.id));
   private items = new Map<string, ScheduleItem>();
   private refreshTimer: number | undefined;
+  private scrollObserver?: ResizeObserver;
   private active = false;
 
   constructor(
@@ -55,6 +56,7 @@ class ScheduleView extends ItemView {
     this.active = false;
     if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
     this.refreshTimer = undefined;
+    this.scrollObserver?.disconnect();
     this.items.clear();
     this.contentEl.empty();
   }
@@ -86,6 +88,7 @@ class ScheduleView extends ItemView {
   }
 
   private draw(): void {
+    this.scrollObserver?.disconnect();
     this.contentEl.empty();
     const header = this.contentEl.createDiv({ cls: "manager-schedule-header" });
     const heading = header.createEl("h2", { cls: "manager-schedule-title", attr: { "aria-label": "Schedule", title: "Schedule" } });
@@ -130,9 +133,21 @@ class ScheduleView extends ItemView {
       if (this.lanes.has(lane.id)) this.renderLane(board, lane, spans.get(lane.id) ?? []);
     }
     this.renderTodayLine(board, firstDate, today);
-    scroller.scrollLeft = BUFFER_WEEKS * WEEK_WIDTH + this.weekOffset;
-    scroller.onscroll = () => {
+    const restoreScroll = () => {
+      scroller.scrollLeft = scheduleDayOffset(firstDate, this.week) * DAY_WIDTH + this.weekOffset;
+    };
+    let visible = scroller.clientWidth > 0;
+    if (visible) restoreScroll();
+    // A background tab can redraw while it has no layout and cannot be scrolled.
+    this.scrollObserver = new ResizeObserver(() => {
       if (!scroller.isConnected) return;
+      const wasVisible = visible;
+      visible = scroller.clientWidth > 0;
+      if (visible && !wasVisible) restoreScroll();
+    });
+    this.scrollObserver.observe(scroller);
+    scroller.onscroll = () => {
+      if (!scroller.isConnected || !visible || scroller.clientWidth === 0) return;
       const offset = Math.max(0, scroller.scrollLeft);
       const weekIndex = Math.floor(offset / WEEK_WIDTH);
       this.week = shiftScheduleDate(firstDate, weekIndex * DAYS_PER_WEEK);
@@ -150,7 +165,7 @@ class ScheduleView extends ItemView {
       this.weekOffset = revealDate ? scheduleDayOffset(week, value) * DAY_WIDTH : 0;
       date.value = week;
       if (column < DAYS_PER_WEEK || column >= DAYS - DAYS_PER_WEEK) this.draw();
-      else scroller.scrollLeft = column * DAY_WIDTH + this.weekOffset;
+      else restoreScroll();
     };
     previous.onclick = () => showWeek(shiftScheduleDate(this.week, -DAYS_PER_WEEK));
     next.onclick = () => showWeek(shiftScheduleDate(this.week, DAYS_PER_WEEK));

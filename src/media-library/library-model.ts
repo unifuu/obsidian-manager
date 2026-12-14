@@ -10,6 +10,7 @@ export interface LibraryItem {
   title: string;
   aliases: string[];
   platforms: string[];
+  categories?: string[];
   origins: string[];
   originFlags: { emoji: string; label: string }[];
   creators: string[];
@@ -152,6 +153,7 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
     kind, path, title: labelValues(properties.title)[0] || basename,
     aliases: [...new Set([basename, ...labelValues(properties.aliases)])],
     platforms: kind === "game" ? [...new Set(labelValues(properties.platform))] : [],
+    ...(kind === "book" ? { categories: [...new Set(labelValues(properties.category))] } : {}),
     origins: [...new Set(labelValues(properties.origin))],
     originFlags: originFlags(properties.origin),
     creators: [...new Set(labelValues(properties[kind === "movie" ? "director" : kind === "book" ? "author" : "studio"]))],
@@ -213,22 +215,30 @@ export function defaultLibrarySort(tab: MediaKind | "all", status: LibraryStatus
   return status === "completed" ? "finished" : tab === "all" ? "type" : "title";
 }
 
-export function platformGroups(items: LibraryItem[], platformFilter: string): { platform: string | undefined; items: LibraryItem[] }[] {
+function groupByLabels(items: LibraryItem[], labelsFor: (item: LibraryItem) => string[], labelFilter = "") {
   const groups = new Map<string | undefined, LibraryItem[]>();
   for (const item of items) {
-    const platforms = item.platforms.length ? item.platforms : [undefined];
-    for (const platform of platforms) {
-      if (platformFilter && platform !== platformFilter) continue;
-      const group = groups.get(platform) ?? [];
+    const labels = labelsFor(item);
+    for (const label of labels.length ? labels : [undefined]) {
+      if (labelFilter && label !== labelFilter) continue;
+      const group = groups.get(label) ?? [];
       group.push(item);
-      groups.set(platform, group);
+      groups.set(label, group);
     }
   }
   return [...groups].sort(([left], [right]) => {
     if (left === undefined) return 1;
     if (right === undefined) return -1;
     return left.localeCompare(right);
-  }).map(([platform, items]) => ({ platform, items }));
+  });
+}
+
+export function platformGroups(items: LibraryItem[], platformFilter: string): { platform: string | undefined; items: LibraryItem[] }[] {
+  return groupByLabels(items, item => item.platforms, platformFilter).map(([platform, items]) => ({ platform, items }));
+}
+
+export function bookCategoryGroups(items: LibraryItem[]): { category: string | undefined; items: LibraryItem[] }[] {
+  return groupByLabels(items, item => item.categories ?? []).map(([category, items]) => ({ category, items }));
 }
 
 // Keep dates newest first within each calendar month, without inventing a

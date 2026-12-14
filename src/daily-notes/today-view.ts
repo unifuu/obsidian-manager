@@ -4,7 +4,7 @@ import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline } from "../timeline/note-timeline";
 import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { AppleSchedule } from "../timeline/calendar-timeline";
-import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
+import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
 import { isDailyNote } from "./activity";
 import { renderJournalReview } from "./journal-history-view";
 import { renderTimelineStream, shiftStreamDay } from "./stream-view";
@@ -15,6 +15,7 @@ let nextTimeOptionsId = 0;
 
 class TodayView extends ItemView {
   private renderScope?: Component;
+  private addCalendarActions?: (menu: Menu) => void;
   private generation = 0;
   private draft = "";
   private draftTiming?: { day: string; start: string };
@@ -31,10 +32,15 @@ class TodayView extends ItemView {
   getIcon(): string { return "calendar-check"; }
   async onOpen(): Promise<void> { await this.refresh(); }
   async onClose(): Promise<void> { this.clear(); }
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    if (source === "more-options") this.addCalendarActions?.(menu);
+  }
   private clear(): void {
     this.generation++;
     if (this.renderScope) this.removeChild(this.renderScope);
     this.renderScope = undefined;
+    this.addCalendarActions = undefined;
   }
 
   async refresh(): Promise<void> {
@@ -102,9 +108,9 @@ class TodayView extends ItemView {
       this.selectedDay = date;
       void this.refresh();
     };
-    const prev = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Previous week", "aria-label": "Previous week" } });
+    const prev = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Previous day", "aria-label": "Previous day" } });
     setIcon(prev, "chevron-left");
-    prev.onclick = () => shift(-7);
+    prev.onclick = () => shift(-1);
     const strip = calendar.createDiv({ cls: "manager-today-date-strip" });
     const monday = new Date(selected);
     monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
@@ -117,12 +123,17 @@ class TodayView extends ItemView {
       button.createSpan({ cls: "manager-today-date-weekday", text: date.toLocaleDateString("en-US", { weekday: "short" }) });
       button.onclick = () => { this.selectedDay = key === localDay(now) ? undefined : date; void this.refresh(); };
     }
-    const next = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Next week", "aria-label": "Next week" } });
+    const next = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Next day", "aria-label": "Next day" } });
     setIcon(next, "chevron-right");
-    next.onclick = () => shift(7);
+    next.onclick = () => shift(1);
     const timeline = root.createDiv();
-    renderDailyTimeline(this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField, this.getTimelineColors);
-    if (day <= localDay(now)) {
+    const canLog = isToday || day < localDay(now);
+    let logInput: HTMLTextAreaElement | undefined;
+    this.addCalendarActions = renderDailyTimeline(
+      this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField, this.getTimelineColors,
+      canLog ? () => logInput?.focus() : undefined
+    );
+    if (canLog) {
       const composer = root.createDiv({ cls: "manager-today-composer" });
       const captureHeader = composer.createDiv({ cls: "manager-today-section-header" });
       const logTitle = captureHeader.createEl("h2", { cls: "manager-dashboard-heading" });
@@ -130,6 +141,7 @@ class TodayView extends ItemView {
       logTitle.createSpan({ text: "Log" });
       const captureBox = composer.createDiv({ cls: "manager-today-capture-box" });
       const input = captureBox.createEl("textarea", { attr: { rows: "1", placeholder: "Write something…", "aria-label": "Log" } });
+      logInput = input;
       input.value = this.draft;
       input.oninput = () => { this.draft = input.value; };
       const sourcePath = this.notes.monthlyPath(day);

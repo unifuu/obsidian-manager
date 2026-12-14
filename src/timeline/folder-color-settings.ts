@@ -68,15 +68,15 @@ export function renderFolderColorSettings(container: HTMLElement, app: App, sett
     }));
   container.createEl("p", {
     cls: "setting-item-description",
-    text: "Set default colors for notes in a folder and its subfolders. Enter a color note name or a CSS color. Refresh the dashboard to apply changes to an open view."
+    text: "Set a color or emoji for notes in a folder and its subfolders. Enter a color note name or a CSS color. Refresh the dashboard to apply changes."
   });
   renderRuleSettingsList(container, settings.rules, {
-    empty: "No folder colors added.",
-    create: () => ({ folder: "", color: "" }),
+    empty: "No folder rules added.",
+    create: () => ({ folder: "", color: "", emoji: "" }),
     save: settings.saveRules,
     render: (setting, rule, index) => {
       setting
-        .setName(`Folder color ${index + 1}`)
+        .setClass("manager-timeline-folder-rule")
         .addText(text => folderInput(text, rule.folder, `Folder for rule ${index + 1}`, folder => {
           if (folder === rule.folder) return;
           rule.folder = folder;
@@ -88,7 +88,19 @@ export function renderFolderColorSettings(container: HTMLElement, app: App, sett
             if (color === rule.color) return;
             rule.color = color;
             void settings.saveRules();
-          }));
+          }))
+        .addText(text => {
+          text.setPlaceholder("Emoji").setValue(rule.emoji ?? "");
+          text.inputEl.classList.add("manager-timeline-folder-emoji");
+          text.inputEl.setAttribute("aria-label", `Emoji for rule ${index + 1}`);
+          text.inputEl.addEventListener("change", () => {
+            const emoji = text.getValue().trim();
+            text.setValue(emoji);
+            if (emoji === (rule.emoji ?? "")) return;
+            rule.emoji = emoji;
+            void settings.saveRules();
+          });
+        });
     }
   });
 }

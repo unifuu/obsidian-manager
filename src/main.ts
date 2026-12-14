@@ -52,6 +52,7 @@ import { registerNativeLinkRanking } from "./cover-preview/native-link-ranking";
 import { registerNativeLinkThumbnails } from "./cover-preview/native-link-suggestions";
 import { CoverPreview } from "./cover-preview/cover-preview";
 import { registerReuseNoteTabs } from "./workspace-navigation/reuse-note-tabs";
+import { registerNoteLinkEmoji } from "./note-link-emoji/note-link-emoji";
 
 const TEXT_NORMALIZATION_RULES_CONFIG_PATH = "config/text-normalization-rules.json";
 const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Topics"]);
@@ -130,6 +131,7 @@ export default class ObsidianEvePlugin extends Plugin {
     registerNativeLinkRanking(this);
     registerNativeLinkThumbnails(this, () => this.settings.coverField);
     registerReuseNoteTabs(this);
+    registerNoteLinkEmoji(this);
 
     this.addCommand({
       id: "organize-vault-files",
@@ -596,7 +598,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
         this.plugin.settings.timelineFolder = normalizeTimelineFolder(value);
         await this.plugin.saveSettings();
       }));
-    navigation.addPage(containerEl, "Folder colors", "Set timeline colors for notes in specific folders.",
+    navigation.addPage(containerEl, "Folder colors", "Set Timeline colors and emoji for notes in specific folders.",
       page => renderFolderColorSettings(page, this.app, {
         rules: this.plugin.settings.timelineFolderColors,
         getColorsFolder: () => this.plugin.settings.timelineColorsFolder,
