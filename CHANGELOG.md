@@ -2,6 +2,20 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.24
+
+- Added a Devs dashboard with a ribbon shortcut, category cards, compact filters, search, and note creation. Select a note to move it, link it, or edit its metadata.
+
+- PlayStation sync writes `psn_playtime`, `psn_last_played`, and `psn_synced`. The Media Library still reads legacy PlayStation fields.
+
+- Added combined platform hours and template-based game note creation to sync previews.
+
+- Added cover artwork and Copy ID to the Steam sync preview. Steam App IDs entered as numbers can now match notes with different titles.
+
+- Added a platform sync menu to the Games tab and made Refresh reload the library.
+
+- Simplified Media Library cover badges and moved the DLC label beside the version below the title.
+
 ## 0.1.23
 
 - Added optional folder emoji to Timeline links and removed numbered labels from the folder rules settings.

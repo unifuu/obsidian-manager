@@ -1,4 +1,4 @@
-import { ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
+import { addIcon, ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { localDate, MediaKind } from "./matching";
 import { bookCategoryGroups, completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
 
@@ -107,23 +107,28 @@ class GameLibraryView extends ItemView {
 
   private renderHeaderActions(): void {
     this.headerActions.empty();
-    const syncsPsn = this.kind === "game" && this.actions.canSync();
-    if (this.kind === "game") {
-      if (syncsPsn) {
-        const steam = this.headerActions.createEl("button", { text: "Sync Steam" });
-        steam.addEventListener("click", () => this.actions.syncSteam());
-      }
-      const nintendo = this.headerActions.createEl("button", { text: "Import Nintendo" });
-      nintendo.addEventListener("click", () => this.actions.importNintendo());
-    }
     const schedule = this.headerActions.createEl("button", { text: "Schedule" });
     schedule.addEventListener("click", () => void this.actions.openSchedule());
-    const refreshLabel = syncsPsn ? "Refresh library and PlayStation data" : "Refresh library";
-    const reload = this.headerActions.createEl("button", { attr: { "aria-label": refreshLabel, title: refreshLabel } });
+    const reload = this.headerActions.createEl("button", { attr: { "aria-label": "Refresh library", title: "Refresh library" } });
     setIcon(reload, "refresh-cw");
-    reload.addEventListener("click", () => {
-      if (syncsPsn) this.actions.sync();
-      this.reload();
+    reload.addEventListener("click", () => this.reload());
+
+    if (this.kind !== "game") return;
+    const sync = this.headerActions.createEl("button", { attr: {
+      "aria-label": "Sync", title: "Sync", "aria-haspopup": "menu"
+    } });
+    setIcon(sync, "cloud-download");
+    sync.addEventListener("click", () => {
+      const menu = new Menu();
+      const canSync = this.actions.canSync();
+      menu.addItem(item => item.setTitle("Steam").setIcon("manager-steam")
+        .setDisabled(!canSync).onClick(() => this.actions.syncSteam()));
+      menu.addItem(item => item.setTitle("PlayStation").setIcon("manager-playstation")
+        .setDisabled(!canSync).onClick(() => this.actions.sync()));
+      menu.addItem(item => item.setTitle("Nintendo Switch").setIcon("manager-switch")
+        .onClick(() => this.actions.importNintendo()));
+      const anchor = sync.getBoundingClientRect();
+      menu.showAtPosition({ x: anchor.left, y: anchor.bottom }, sync.ownerDocument);
     });
   }
 
@@ -358,7 +363,7 @@ class GameLibraryView extends ItemView {
   private renderCard(game: LibraryItem): void {
     const statusLabel = game.status === "playing" ? CATEGORIES[game.kind].active : STATUS_LABELS[game.status];
     const card = this.cardsEl.createDiv({ cls: "manager-library-card", attr: {
-      role: "button", tabindex: "0", "aria-label": `Open ${game.title}`, "aria-keyshortcuts": "Shift+F10"
+      role: "button", tabindex: "0", "aria-label": `Open ${game.title}. ${statusLabel}${game.isDlc ? ", DLC" : ""}`, "aria-keyshortcuts": "Shift+F10"
     } });
     this.bindCardActions(card, game);
     const open = card.createDiv({ cls: "manager-library-cover-button", attr: { title: game.title } });
@@ -368,10 +373,7 @@ class GameLibraryView extends ItemView {
       const image = open.createEl("img", { attr: { src: cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
       image.addEventListener("error", fallback, { once: true });
     } else fallback();
-    const badges = card.createDiv({ cls: "manager-library-card-badges" });
-    const badge = badges.createSpan({ cls: `manager-library-status is-${game.status}`, text: statusLabel });
-    badge.setAttribute("aria-label", `Status: ${statusLabel}`);
-    if (game.isDlc) badges.createSpan({ cls: "manager-library-dlc-badge", text: "DLC" });
+    card.createSpan({ cls: `manager-library-status is-${game.status}`, text: statusLabel });
     const body = card.createDiv({ cls: "manager-library-card-body" });
     const type = body.createDiv({ cls: "manager-library-item-type manager-library-muted" });
     setIcon(type.createSpan(), CATEGORIES[game.kind].icon);
@@ -383,13 +385,17 @@ class GameLibraryView extends ItemView {
       }
     }
     body.createSpan({ cls: "manager-library-title", text: game.title, attr: { title: game.title } });
-    if (game.isDlc && game.version) body.createDiv({ cls: "manager-library-muted", text: `Ver. ${game.version}` });
+    if (game.isDlc) {
+      const details = body.createDiv({ cls: "manager-library-edition manager-library-muted" });
+      details.createSpan({ cls: "manager-library-dlc-badge", text: "DLC" });
+      if (game.version) details.createSpan({ text: `Ver. ${game.version}` });
+    }
     const info = [game.kind === "game" ? game.platforms.join(" · ") : game.creators.join(" · "), game.released?.slice(0, 4)].filter(Boolean).join(" · ");
     if (info || game.kind === "game") body.createDiv({ text: info || "Platform not set", cls: "manager-library-muted manager-library-platforms", attr: { title: info || "Platform not set" } });
     const metadata = body.createDiv({ cls: "manager-library-card-metadata" });
     if (game.kind === "game" && game.playtime !== undefined && game.playtime > 0) {
       const time = metadata.createSpan({ text: formatHours(game.playtime) });
-      if (game.lastPlayed) time.setAttribute("title", `Last played: ${game.lastPlayed}`);
+      time.setAttribute("title", game.lastPlayed ? `Total playtime across platforms · Last played: ${game.lastPlayed}` : "Total playtime across platforms");
     }
     if (game.rating) metadata.createSpan({ text: /[⭐★]/u.test(game.rating) ? game.rating : `★ ${game.rating}`, cls: "manager-library-rating" });
     if (game.kind === "game" && game.lastPlayed) body.createDiv({ text: `Last played ${game.lastPlayed}`, cls: "manager-library-muted" });
@@ -495,6 +501,9 @@ class GameLibraryView extends ItemView {
 }
 
 export function registerGameLibraryView(plugin: Plugin, actions: LibraryActions): void {
+  addIcon("manager-steam", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="8" r="5"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="17" r="3.5"/><path d="m11 15 5-2M8 13.5l3-5M2 15l6 2.5"/></svg>');
+  addIcon("manager-playstation", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 21V3l5 2c2 1 3 3 3 5v2l-3-1V8M7 14l-4 1.5c-1 .4-1 1.5 0 2l4 1.5m6-4 4-1.5 4 1.5c1 .4 1 1.5 0 2l-8 3"/></svg>');
+  addIcon("manager-switch", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3H8a5 5 0 0 0-5 5v8a5 5 0 0 0 5 5h2V3Z"/><path d="M14 3h2a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-2V3Z" fill="currentColor"/><circle cx="6.5" cy="9" r="1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="15" r="1.3" fill="var(--background-primary)" stroke="none"/></svg>');
   plugin.registerView(VIEW_TYPE, (leaf) => new GameLibraryView(leaf, actions));
   const open = async (kind?: MediaKind): Promise<void> => {
     const existing = plugin.app.workspace.getLeavesOfType(VIEW_TYPE)[0];

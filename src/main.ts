@@ -27,6 +27,7 @@ import {
 } from "./metadata/metadata";
 import { ProgressTracker } from "./progress/progress";
 import { registerDailyTaskFormatting } from "./daily-notes/daily-tasks";
+import { registerDevsView } from "./devs-dashboard/devs-view";
 import { registerJournalsView } from "./daily-notes/journals-view";
 import { registerTodayView } from "./daily-notes/today-view";
 import { DEFAULT_TIMELINE_FOLDER, normalizeTimelineFolder } from "./timeline/timeline-notes";
@@ -123,6 +124,7 @@ export default class ObsidianEvePlugin extends Plugin {
     new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
     registerJournalsView(this);
+    registerDevsView(this);
     const getTimelineColors = () => ({
       folder: this.settings.timelineColorsFolder,
       rules: this.settings.timelineFolderColors

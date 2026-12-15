@@ -42,6 +42,12 @@ Click or double-click a Markdown note in the File Explorer to focus its existing
 
 Set a note's `emoji` property to show it before links to that note in Reading view and Live Preview. For example, a note named Example with `emoji: 📰` makes `[[Example]]` appear as **📰 Example**. The underline includes the emoji, and you can click it to open the linked note. Wikilink aliases and Markdown-style link labels keep their text after the prefix. The saved Markdown stays intact.
 
+### Devs Dashboard
+
+Click the code icon in the ribbon or run **Open Devs dashboard** to browse the `💻 Devs` folder and its subfolders. The overview shows previews for System Design, AI, Projects, and Other. Use the category chips to browse full groups, search by note or metadata, or expand a card with **+ more**. Notes are grouped by their `category` property. Notes without a category use their folder (including nested System Design folders) or appear as Uncategorized. The overview includes notes from subfolders in the same view.
+
+Use **New note** to create and open a Markdown note in the Devs folder. You can assign a category before creating it. Select a note to move it to an existing Devs folder or edit its categories, aliases, tags, and related links. Use **Link a Devs note** to add a link, then select **Save metadata**. Enter one value per line. Use the arrow button to open the full note.
+
 ### Cover Preview
 
 Typing `[[` in the Markdown editor or dashboard Log shows compact cover thumbnails beside matching notes when a cover is available. The title and folder location are stacked in a text column beside the vertically centered cover, including in native suggestion layouts. Suggestions without covers remain text-only, and normal selection and keyboard navigation are preserved. Log and supported native wikilink suggestions show case-insensitive contiguous title matches (including native aliases) when available. If none exist, literal path matches are used, then fuzzy matches as a fallback. All results within the selected set use the same recency order: recently opened notes first in Obsidian’s history order, then other notes by modification time, newest first. All direct title matches have equal relevance regardless of where the query appears in the title. With no query, the same recency order applies to all notes. Native ignored-file downranking is preserved. Native aliases, heading and block navigation remain intact; unfamiliar native suggestion implementations fall back to Obsidian’s default ranking.
@@ -233,10 +239,11 @@ On phones, the Media Library shows two cards per row. Swipe the category and sta
 - In the Games tab, **Library statistics** ranks platforms and origins by game count and lists the most-played games.
 - In the Games grid, choose **Group by platform** to see games under each platform listed on their note. Games with no platform appear under **Platform not set**.
 - In the Books grid, choose **Group by category** to group books by their `category` property. Books with several categories appear in each group. Books without a category appear under **Uncategorized**.
-- Game cards display a **DLC** badge on the cover for notes with `dlc: true` and show the `version` as **Ver. 1.1** when provided. Store versions such as `1.10` as text to keep the trailing zero.
+- Media cards show status on the cover. Game cards display a **DLC** label below the title for notes with `dlc: true`, alongside the version when provided. Store versions such as `1.10` as text to keep the trailing zero.
 - Showcase uses covers in a carousel, with swipe, drag, keyboard, button, and slider controls. It automatically advances every five seconds, loops, and respects reduced-motion preferences.
-- On supported desktop versions, the Games tab’s refresh button starts a PSN play-data sync. Refresh on other tabs reloads the library. Review the sync preview before applying note updates. Applied updates refresh the library automatically.
-- From the Games tab, use **Sync Steam** to fetch Steam playtime or **Import Nintendo** to paste Nintendo play-history JSON. Both use the same review step and only update existing matching notes.
+- Refresh reloads the library. On the Games tab, open **Sync** and choose **Steam**, **PlayStation**, or **Nintendo Switch**. Nintendo Switch opens the play-history JSON import. Review matching note updates before applying them.
+- Game cards and sync previews show total hours across PlayStation, Steam, and Nintendo. The preview uses the incoming hours for the platform being synced.
+- Choose **Create note** for a game that has no matching note. Manager copies your game template into the configured Games folder and sets the filename and `title` from the game’s name. Sync again to apply play history. Set **Game note template** under **Media Library → Media folders**, or use **📇 Game.md** or **Game.md** in the configured Obsidian Templates folder.
 
 Status conventions:
 
@@ -266,7 +273,7 @@ This feature requires Obsidian desktop 1.11.4 or later.
 2. Sign in to PlayStation in your browser.
 3. Copy the `npsso` value from Sony's NPSSO endpoint.
 4. Add the NPSSO value and a community-documented PSN OAuth authorization header or client secret to Obsidian's local SecretStorage.
-5. Use the refresh button on the Games tab, or run **Game Library: Sync PlayStation games**.
+5. Choose **Sync → PlayStation** on the Games tab, or run **Game Library: Sync PlayStation games**.
 6. Review and select the proposed field changes before applying them.
 
 The preview shows PlayStation artwork when available. Use **Copy ID** on any row to copy its title ID into a note’s `psn_id` property. You can also select and copy the preview text.
@@ -274,15 +281,17 @@ The preview shows PlayStation artwork when available. Use **Copy ID** on any row
 | Property | Type | Meaning |
 | --- | --- | --- |
 | `psn_id` | Text | PSN title or edition identifier |
-| `playtime` | Number | Cumulative hours, rounded to two decimals |
-| `last_played` | Date | Local date of the latest play session |
-| `synced` | Date | Date synchronization was applied |
+| `psn_playtime` | Number | Cumulative hours, rounded to two decimals |
+| `psn_last_played` | Date | Local date of the latest play session |
+| `psn_synced` | Date | Date synchronization was applied |
 
 Notes are matched in this order:
 
 1. Existing `psn_id`
 2. Exact normalized title or alias
 3. Known PlayStation short title, such as `Spider-Man Remastered` for `Marvel’s Spider-Man Remastered`
+
+The library can still read the legacy PlayStation fields `playtime`, `last_played`, and `synced` when their `psn_` equivalents are absent.
 
 Ambiguous matches, conflicting edition IDs, and titles associated only with non-PlayStation platforms are excluded. Missing remote values do not clear existing note fields.
 
@@ -295,14 +304,14 @@ Steam sync uses Steam's owned-games API and requires Obsidian desktop 1.11.4 or 
 1. Under **Settings → Manager → Media Library**, set your 17-digit **SteamID64**.
 2. Create a Steam Web API key and save it as an Obsidian SecretStorage secret.
 3. Select that secret as the **Steam Web API key**.
-4. Open the Games tab and choose **Sync Steam**, or run **Media Library: Sync Steam games**.
-5. Review and apply matching existing note updates.
+4. Open the Games tab and choose **Sync → Steam**, or run **Media Library: Sync Steam games**.
+5. Review the cover and proposed updates for each match. For notes with a different title, use **Copy ID**, paste the Steam App ID into the note’s `steam_id` property, and sync again. The ID takes priority over title matching.
 
-Steam data is stored in `steam_id`, `steam_playtime`, `steam_last_played`, and `steam_synced`. Steam requires your game details to be visible to the API key. The library adds Steam and Nintendo playtime to existing PSN `playtime` for display without overwriting another platform's data.
+Steam data is stored in `steam_id`, `steam_playtime`, `steam_last_played`, and `steam_synced`. Steam requires your game details to be visible to the API key. The library adds Steam and Nintendo playtime to `psn_playtime` for display without overwriting another platform's data.
 
 ### Nintendo Switch Import
 
-Nintendo import is local and does not request Nintendo credentials. Open the Games tab, choose **Import Nintendo**, or run **Media Library: Import Nintendo play history**, then paste JSON in this format:
+Nintendo import is local and does not request Nintendo credentials. Open the Games tab, choose **Sync → Nintendo Switch**, or run **Media Library: Import Nintendo play history**, then paste JSON in this format:
 
 ```json
 {

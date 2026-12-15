@@ -1,6 +1,8 @@
-import { App, ButtonComponent, getFrontMatterInfo, Modal, normalizePath, Notice, parseYaml, Platform, Plugin, SecretComponent, Setting, TFile, TFolder } from "obsidian";
+import { App, ButtonComponent, getFrontMatterInfo, Modal, normalizePath, Notice, parseYaml, Platform, Plugin, SecretComponent, Setting, stringifyYaml, TFile, TFolder } from "obsidian";
 import { desktopRequest, steamRequest } from "./desktop-http";
-import { applyPatch, canApplyPatch, Frontmatter, GameNote, GameSyncService, isGameNote, localDate, matchServiceGames, PsnGame, SyncMatch } from "./matching";
+import { applyPatch, canApplyPatch, Frontmatter, GameNote, gameNoteTitles, GameSyncService, isGameNote, localDate, matchServiceGames, normalizeTitle, PsnGame, SyncMatch } from "./matching";
+import { gameNoteFilename, gameTemplateProperties } from "./game-note-template";
+import { combinedPlaytime, formatHours } from "./library-model";
 import { parseNintendoImport } from "./nintendo";
 import { PlayStationProvider } from "./playstation";
 import { SteamProvider } from "./steam";
@@ -8,6 +10,7 @@ import { addVaultFolderSuggest } from "../settings/settings-input-suggest";
 
 export interface GameLibrarySettings {
   psnGameFolder: string;
+  gameTemplatePath: string;
   movieLibraryFolder: string;
   animeLibraryFolder: string;
   bookLibraryFolder: string;
@@ -19,6 +22,7 @@ export interface GameLibrarySettings {
 
 export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
   psnGameFolder: "Games",
+  gameTemplatePath: "",
   movieLibraryFolder: "Movies",
   animeLibraryFolder: "Animes",
   bookLibraryFolder: "Books",
@@ -30,7 +34,7 @@ export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
 
 export function normalizeGameLibrarySettings(input: Partial<GameLibrarySettings>): GameLibrarySettings {
   const read = (key: keyof GameLibrarySettings, fallback: string) => typeof input[key] === "string" ? input[key]!.trim() : fallback;
-  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", "") };
+  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", "") };
 }
 
 function supported(app: App): boolean {
@@ -90,6 +94,12 @@ export function renderMediaLibraryFolderSettings(container: HTMLElement, app: Ap
       text.setPlaceholder("Choose a vault folder").setValue(settings.psnGameFolder).onChange(update);
       addVaultFolderSuggest(app, text, value => void update(value));
     });
+  new Setting(container).setName("Game note template")
+    .setDesc("Vault-relative Markdown template for Create note. Leave blank to find Game.md or 📇 Game.md in the Obsidian Templates folder.")
+    .addText(text => text.setPlaceholder("Templates/Game.md").setValue(settings.gameTemplatePath).onChange(async value => {
+      settings.gameTemplatePath = value.trim();
+      await save();
+    }));
   for (const [key, name] of [["movieLibraryFolder", "Movie"], ["animeLibraryFolder", "Anime"], ["bookLibraryFolder", "Book"]] as const) {
     new Setting(container).setName(`${name} notes folder`).setDesc("Vault-relative folder, including subfolders. The library also recognizes the conventional emoji-prefixed folder when the default folder is missing.")
       .addText((text) => {
@@ -108,12 +118,17 @@ async function readProperties(app: App, file: TFile): Promise<Frontmatter> {
   return parsed as Frontmatter;
 }
 
-async function scopedNotes(app: App, rawFolder: string): Promise<GameNote[]> {
+function gameFolder(app: App, rawFolder: string): TFolder {
   const input = rawFolder.trim();
   const path = normalizePath(input);
   if (!input || path === "/" || path === "." || input.split(/[\\/]/).includes("..")) throw new Error("Configure a specific game notes folder in Media Library settings.");
   const folder = app.vault.getAbstractFileByPath(path);
   if (!(folder instanceof TFolder) || folder.isRoot()) throw new Error("The configured game notes folder does not exist.");
+  return folder;
+}
+
+async function scopedNotes(app: App, rawFolder: string): Promise<GameNote[]> {
+  const folder = gameFolder(app, rawFolder);
   const notes: GameNote[] = [];
   const visit = async (dir: TFolder): Promise<void> => {
     for (const child of dir.children) {
@@ -128,6 +143,30 @@ async function scopedNotes(app: App, rawFolder: string): Promise<GameNote[]> {
   return notes;
 }
 
+async function gameTemplate(app: App, configuredPath: string): Promise<TFile> {
+  if (configuredPath) {
+    const file = app.vault.getAbstractFileByPath(normalizePath(configuredPath));
+    if (file instanceof TFile && file.extension === "md") return file;
+  } else {
+    const configPath = normalizePath(`${app.vault.configDir}/templates.json`);
+    if (await app.vault.adapter.exists(configPath)) {
+      const { folder } = JSON.parse(await app.vault.adapter.read(configPath));
+      if (typeof folder === "string") {
+        for (const name of ["📇 Game.md", "Game.md"]) {
+          const file = app.vault.getAbstractFileByPath(normalizePath(folder ? `${folder}/${name}` : name));
+          if (file instanceof TFile) return file;
+        }
+      }
+    }
+  }
+  throw new Error("Game template not found. Set Game note template under Manager → Media Library → Media folders.");
+}
+
+function hasGameTitle(game: PsnGame, notes: GameNote[]): boolean {
+  const names = new Set([game.title, ...game.aliases].map(normalizeTitle).filter(Boolean));
+  return notes.some(note => gameNoteTitles(note).some(name => names.has(name)));
+}
+
 function displayValue(value: unknown): string {
   if (value === undefined || value === null || value === "") return "(empty)";
   return typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
@@ -136,11 +175,13 @@ function displayValue(value: unknown): string {
 class SyncPreview extends Modal {
   private applying = false;
   private completed = false;
+  private closed = false;
   private selected = new Set<SyncMatch>();
 
   constructor(
     app: App, private sourceLabel: string, private idProperty: string, private matches: SyncMatch[],
-    private apply: (matches: SyncMatch[]) => Promise<void>, private onDone: () => void
+    private apply: (matches: SyncMatch[]) => Promise<void>, private onDone: () => void,
+    private canCreate: (match: SyncMatch) => boolean, private createNote: (game: PsnGame) => Promise<void>
   ) {
     super(app);
     for (const match of matches) if (match.note && Object.keys(match.patch ?? {}).length) this.selected.add(match);
@@ -151,33 +192,63 @@ class SyncPreview extends Modal {
     this.titleEl.setText(`${this.sourceLabel} sync preview`);
     const matched = this.matches.filter((match) => match.note).length;
     this.contentEl.createEl("p", { text: `${this.matches.length} played titles · ${matched} matched · ${this.matches.length - matched} unmatched or ambiguous` });
-    this.contentEl.createEl("p", { text: "Review the proposed changes below. Only selected existing notes will be updated; no notes will be created or deleted." });
+    this.contentEl.createEl("p", { text: "Review the proposed updates below. Use Create note to add a game from your template." });
     const list = this.contentEl.createDiv({ cls: "manager-psn-sync-list" });
-    const isPlayStation = this.idProperty === "psn_id";
-    if (isPlayStation) list.addClass("manager-psn-sync-selectable");
+    const hasCopyId = this.idProperty === "psn_id" || this.idProperty === "steam_id";
+    const idLabel = this.idProperty === "steam_id" ? "Steam App ID" : "PlayStation title ID";
+    if (hasCopyId) list.addClass("manager-psn-sync-selectable");
     let applyButton: ButtonComponent;
     const updateCount = () => { applyButton.setButtonText(`Apply ${this.selected.size} updates`).setDisabled(!this.selected.size || this.applying); };
     for (const match of this.matches) {
       const row = list.createDiv({ cls: "manager-psn-sync-item" });
-      if (isPlayStation && match.game.coverUrl) {
+      if (match.game.coverUrl) {
         const cover = row.createEl("img", { cls: "manager-psn-sync-cover", attr: {
           src: match.game.coverUrl, alt: "", loading: "lazy", referrerpolicy: "no-referrer"
         } });
-        cover.onerror = () => cover.remove();
+        cover.onerror = () => {
+          const fallback = match.game.fallbackCoverUrl;
+          if (fallback && cover.src !== fallback) cover.src = fallback;
+          else cover.remove();
+        };
       }
       const item = row.createDiv({ cls: "manager-psn-sync-details" });
       const title = item.createDiv({ cls: "manager-psn-sync-title" });
       title.createEl("strong", { text: match.game.title });
       const details = item.createEl("p", { cls: "setting-item-description" });
-      details.createSpan({ text: `${match.game.id} · ${match.game.hours === undefined ? "Playtime unavailable" : `${match.game.hours} h`} · ${match.game.lastPlayed ?? "Last played unavailable"}` });
-      if (isPlayStation) {
-        const copy = details.createEl("button", { cls: "manager-psn-sync-copy", text: "Copy ID", attr: { "aria-label": `Copy PlayStation title ID for ${match.game.title}` } });
+      details.createSpan({ text: `${match.game.id} · ${match.game.hours === undefined ? "Playtime unavailable" : `${this.sourceLabel}: ${formatHours(match.game.hours)}`} · ${match.game.lastPlayed ?? "Last played unavailable"}` });
+      if (hasCopyId) {
+        const copy = details.createEl("button", { cls: "manager-psn-sync-copy", text: "Copy ID", attr: { "aria-label": `Copy ${idLabel} for ${match.game.title}` } });
         copy.onclick = async () => {
           try {
             await navigator.clipboard.writeText(match.game.id);
-            new Notice("PlayStation title ID copied.");
+            new Notice(`${idLabel} copied.`);
           } catch {
-            new Notice("Could not copy the ID. Select the title ID to copy it manually.");
+            new Notice("Could not copy the ID. Select the ID to copy it manually.");
+          }
+        };
+      }
+      if (match.note) {
+        const total = combinedPlaytime({ ...match.note.properties, ...match.patch }, "game");
+        if (total !== undefined) details.createSpan({ text: ` · Total across platforms: ${formatHours(total)}` });
+      }
+      if (this.canCreate(match)) {
+        const create = item.createEl("button", { text: "Create note" });
+        create.setAttribute("aria-label", `Create note for ${match.game.title}`);
+        create.onclick = async () => {
+          if (this.applying) return;
+          this.applying = true;
+          updateCount();
+          create.disabled = true;
+          try {
+            await this.createNote(match.game);
+            create.setText("Note created");
+          } catch (error) {
+            create.disabled = false;
+            new Notice(error instanceof Error ? error.message : "Could not create the game note.");
+          } finally {
+            this.applying = false;
+            if (this.closed) this.finish();
+            else updateCount();
           }
         };
       }
@@ -206,7 +277,7 @@ class SyncPreview extends Modal {
         this.applying = true;
         updateCount();
         try { await this.apply([...this.selected]); } catch { new Notice(`${this.sourceLabel} sync could not finish. Reopen the preview to retry.`); }
-        finally { this.applying = false; this.close(); }
+        finally { this.applying = false; if (this.closed) this.finish(); else this.close(); }
       });
     });
     actions.addButton((button) => button.setButtonText("Cancel").onClick(() => { if (!this.applying) this.close(); }));
@@ -214,8 +285,13 @@ class SyncPreview extends Modal {
   }
 
   onClose(): void {
+    this.closed = true;
     this.contentEl.empty();
-    if (!this.applying && !this.completed) { this.completed = true; this.onDone(); }
+    if (!this.applying) this.finish();
+  }
+
+  private finish(): void {
+    if (!this.completed) { this.completed = true; this.onDone(); }
   }
 }
 
@@ -329,7 +405,31 @@ export class GameLibrarySync {
   private openPreview(service: GameSyncService, label: string, games: PsnGame[], notes: GameNote[], settings: GameLibrarySettings): void {
     const ids: Record<GameSyncService, string> = { psn: "psn_id", steam: "steam_id", nintendo: "nintendo_id" };
     const matches = matchServiceGames(service, games, notes, localDate(new Date()));
-    new SyncPreview(this.app, label, ids[service], matches, selected => this.applyMatches(service, label, games, settings, selected), () => { this.busy = false; }).open();
+    new SyncPreview(
+      this.app, label, ids[service], matches,
+      selected => this.applyMatches(service, label, games, settings, selected),
+      () => { this.busy = false; },
+      match => match.reason === "No matching note" && !hasGameTitle(match.game, notes),
+      game => this.createNote(service, game, settings)
+    ).open();
+  }
+
+  private async createNote(service: GameSyncService, game: PsnGame, settings: GameLibrarySettings): Promise<void> {
+    const template = await gameTemplate(this.app, this.getSettings().gameTemplatePath);
+    const content = await this.app.vault.read(template);
+    const info = getFrontMatterInfo(content);
+    const properties = gameTemplateProperties(info.exists ? parseYaml(info.frontmatter) : null, game.title);
+    const yaml = stringifyYaml(properties).trimEnd();
+    const notes = await scopedNotes(this.app, settings.psnGameFolder);
+    const [match] = matchServiceGames(service, [game], notes, localDate(new Date()));
+    if (match.reason !== "No matching note" || hasGameTitle(game, notes)) {
+      throw new Error("A matching game note already exists. Reopen the sync preview to review it.");
+    }
+    const folder = gameFolder(this.app, settings.psnGameFolder);
+    const path = `${folder.path}/${gameNoteFilename(game.title)}`;
+    if (this.app.vault.getAbstractFileByPath(path)) throw new Error("A note with this filename already exists in the Games folder.");
+    await this.app.vault.create(path, `---\n${yaml}\n---\n${content.slice(info.contentStart)}`);
+    new Notice(`Created ${game.title}.`);
   }
 
   private async applyMatches(

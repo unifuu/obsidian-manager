@@ -95,8 +95,8 @@ export function numeric(value: unknown): number | undefined {
   return Number.isFinite(result) && result >= 0 ? result : undefined;
 }
 
-function combinedPlaytime(properties: Frontmatter, kind: MediaKind): number | undefined {
-  const values = (kind === "game" ? [properties.playtime, properties.steam_playtime, properties.nintendo_playtime] : [properties.playtime])
+export function combinedPlaytime(properties: Frontmatter, kind: MediaKind): number | undefined {
+  const values = (kind === "game" ? [numeric(properties.psn_playtime) ?? properties.playtime, properties.steam_playtime, properties.nintendo_playtime] : [properties.playtime])
     .map(numeric).filter((value): value is number => value !== undefined);
   return values.length ? Math.round(values.reduce((total, value) => total + value, 0) * 100) / 100 : undefined;
 }
@@ -110,7 +110,7 @@ function dateValue(value: unknown): string | undefined {
 }
 
 function latestPlayDate(properties: Frontmatter, kind: MediaKind): string | undefined {
-  const values = (kind === "game" ? [properties.last_played, properties.steam_last_played, properties.nintendo_last_played] : [properties.last_played])
+  const values = (kind === "game" ? [dateValue(properties.psn_last_played) ?? properties.last_played, properties.steam_last_played, properties.nintendo_last_played] : [properties.last_played])
     .map(dateValue).filter((value): value is string => !!value);
   return values.sort().pop();
 }
@@ -160,7 +160,7 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
     status: libraryStatus(properties),
     ...(isDlc ? { isDlc, version: typeof version === "number" && Number.isFinite(version) ? String(version) : labelValues(version)[0] } : {}),
     playtime: combinedPlaytime(properties, kind), lastPlayed: latestPlayDate(properties, kind),
-    released: dateValue(properties.released), finished: dateValue(properties.finished), synced: dateValue(properties.synced),
+    released: dateValue(properties.released), finished: dateValue(properties.finished), synced: (kind === "game" ? dateValue(properties.psn_synced) : undefined) ?? dateValue(properties.synced),
     progress: kind === "movie" || progress === undefined ? undefined : Math.floor(progress),
     chapters: kind === "movie" || kind === "anime" || chapters === undefined || chapters < 1 ? undefined : Math.floor(chapters),
     episodes: kind !== "anime" || episodes === undefined || episodes < 1 ? undefined : Math.floor(episodes),

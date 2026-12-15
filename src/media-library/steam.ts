@@ -28,7 +28,19 @@ export function parseSteamGame(value: unknown): PsnGame | undefined {
   const appId = typeof appIdValue === "number" && Number.isSafeInteger(appIdValue) && appIdValue > 0 ? String(appIdValue) : undefined;
   const title = text(game?.name);
   if (!appId || !title) return undefined;
-  return { id: appId, title, aliases: [], hours: hours(game?.playtime_forever), lastPlayed: date(game?.rtime_last_played) };
+  const iconHash = text(game?.img_icon_url);
+  const fallbackCoverUrl = iconHash && /^[a-f0-9]{40}$/i.test(iconHash)
+    ? `https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/${appId}/${iconHash}.jpg`
+    : undefined;
+  return {
+    id: appId,
+    title,
+    aliases: [],
+    coverUrl: `https://shared.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900.jpg`,
+    ...(fallbackCoverUrl ? { fallbackCoverUrl } : {}),
+    hours: hours(game?.playtime_forever),
+    lastPlayed: date(game?.rtime_last_played)
+  };
 }
 
 export class SteamProvider {
