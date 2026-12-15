@@ -2,6 +2,17 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.25
+
+- Matched the Devs dashboard to the Daily dashboard with uniform category icons, a compact note list, and direct note opening.
+- Replaced the Devs property editor with a note context menu action that moves notes between categories without moving their files.
+- Added category pills in All notes and drag-and-drop category assignment that preserves existing categories.
+- Added note-to-note drops that link the dragged note in the destination note's related property.
+- Added right-side connectors between related Devs notes on hover or keyboard focus.
+- Added a link icon to pin the connectors for a Devs note while browsing the list.
+- Displayed aliases in Devs rows and added A–Z and Recent sorting.
+- Kept the standard pointer on Devs note rows until dragging starts.
+
 ## 0.1.24
 
 - Added a Devs dashboard with a ribbon shortcut, category cards, compact filters, search, and note creation. Select a note to move it, link it, or edit its metadata.
