@@ -1,7 +1,6 @@
 import { App, getFrontMatterInfo, Modal, Notice, TFile } from "obsidian";
 
 import { appendPlannerTasks } from "./today-model";
-import { EXPENSE_PROPERTY, readExpense, writeExpense } from "./daily-expense";
 
 export interface Activity {
   property: string;
@@ -164,23 +163,13 @@ export class ActivityModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("obsidian-eve-activity-modal");
     this.contentEl.createEl("h2", { text: this.file.basename, cls: "obsidian-eve-daily-log-date" });
-    const previousExpense = readExpense(this.app.metadataCache.getFileCache(this.file)?.frontmatter?.[EXPENSE_PROPERTY]);
-    const expense = this.renderExpenseInput(previousExpense);
     this.renderProgressPlanner();
     const actions = this.contentEl.createDiv({ cls: "obsidian-eve-activity-actions" });
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: "Save", cls: "mod-cta" });
     save.addEventListener("click", async () => {
-      const changed = expense.value !== (previousExpense?.toString() ?? "");
-      const total = readExpense(expense.value || "0");
-      if (expense.validity.badInput || total === undefined) {
-        expense.focus();
-        new Notice("Enter a non-negative expense total.");
-        return;
-      }
       save.disabled = true;
       try {
-        if (changed) await this.app.fileManager.processFrontMatter(this.file, properties => writeExpense(properties, previousExpense, total));
         const tasksAdded = await this.appendPlannedTasks();
         new Notice(tasksAdded ? `Daily plan saved with ${tasksAdded} task(s).` : "Daily plan saved.");
         this.close();
@@ -191,49 +180,6 @@ export class ActivityModal extends Modal {
         save.disabled = false;
       }
     });
-  }
-
-  private renderExpenseInput(previous?: number): HTMLInputElement {
-    const row = this.contentEl.createDiv({ cls: "obsidian-eve-expense-row" });
-    const label = row.createEl("label", { text: "Expense: " });
-    const options = { min: "0", step: "0.01" };
-    const total = label.createEl("input", { type: "number", value: previous?.toString() ?? "", attr: { ...options, placeholder: "0" } });
-    const add = row.createEl("button", { text: "Add", attr: { type: "button" } });
-    const adder = row.createDiv({ cls: "obsidian-eve-expense-adder" });
-    adder.hidden = true;
-    const amount = adder.createEl("input", { type: "number", attr: { ...options, placeholder: "+0", "aria-label": "Expense amount to add" } });
-    const confirm = adder.createEl("button", { text: "Add amount", attr: { type: "button" } });
-    add.onclick = () => {
-      adder.hidden = false;
-      add.hidden = true;
-      amount.focus();
-    };
-    const addAmount = () => {
-      const extra = readExpense(amount.value);
-      const current = readExpense(total.value || "0");
-      if (extra === undefined || extra <= 0 || !amount.validity.valid) {
-        new Notice("Enter a positive expense amount to add.");
-        amount.focus();
-        return;
-      }
-      if (current === undefined || total.validity.badInput || !Number.isFinite(current + extra)) {
-        new Notice("Enter a valid expense total first.");
-        total.focus();
-        return;
-      }
-      total.value = String(Number((current + extra).toFixed(2)));
-      amount.value = "";
-      adder.hidden = true;
-      add.hidden = false;
-      total.focus();
-    };
-    confirm.onclick = addAmount;
-    amount.onkeydown = event => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      addAmount();
-    };
-    return total;
   }
 
   private renderProgressPlanner(): void {

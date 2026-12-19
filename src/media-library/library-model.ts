@@ -190,9 +190,10 @@ function compareOptionalDate(a: string | undefined, b: string | undefined): numb
   return b.localeCompare(a);
 }
 
-export function filterLibrary(games: LibraryItem[], options: { query: string; status: LibraryStatus | "all"; platform: string; origin?: string; sort: LibrarySort }): LibraryItem[] {
+export function filterLibrary(games: LibraryItem[], options: { query: string; status: LibraryStatus | "all"; platform: string; origin?: string; sort: LibrarySort; includeDlc?: boolean }): LibraryItem[] {
   const query = searchText(options.query.trim());
   return games.filter((game) => (options.status === "all" || game.status === options.status)
+    && (options.includeDlc !== false || game.kind !== "game" || !game.isDlc)
     && (!options.platform || game.platforms.includes(options.platform))
     && (!options.origin || game.origins.includes(options.origin))
     && (!query || [game.title, ...game.aliases, ...game.platforms, ...game.origins, ...game.creators].some((text) => searchText(text).includes(query))))

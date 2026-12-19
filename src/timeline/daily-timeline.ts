@@ -5,14 +5,12 @@ import { AppleSchedule } from "./calendar-timeline";
 import { NoteActivity, NoteTimeline } from "./note-timeline";
 import { formatMinutes, resolveJottingTime, shiftJottingTime } from "./jotting-time";
 import { attachJottingLinks } from "../daily-notes/jotting-links";
-import { attachRelatedNotesEditor } from "./related-notes-editor";
-import type { TimelineColorOptions } from "./folder-colors";
 import { localDay } from "../daily-notes/today-model";
 import { activityDurations, activityNoteTotals, formatActivityDuration } from "./activity-duration";
 
 export function renderDailyTimeline(
   app: App, root: HTMLElement, scope: Component, selected: Date, notes: NoteTimeline, calendar: AppleSchedule | null,
-  getCoverField: () => string = () => "cover", getTimelineColors: () => TimelineColorOptions = () => ({ folder: "", rules: [] }),
+  getCoverField: () => string = () => "cover",
   createLog?: () => void
 ): ((menu: Menu) => void) | undefined {
   const start = new Date(selected);
@@ -67,14 +65,13 @@ export function renderDailyTimeline(
     intervals.length = 0;
     list.empty();
     const sourcePath = notes.monthlyPath(day);
-    const { folder, rules } = getTimelineColors();
     const rows = activity.map(item => ({ entry: item, at: item.time, allDay: !!item.allDay, time: item.allDay ? "All day" : clock(item.time), label: item.label ?? item.kind, title: item.detail ?? item.display ?? item.path, path: item.path }))
       .sort((a, b) => b.at - a.at);
     const durations = activityDurations(rows.filter(item => !item.allDay).map(item => item.at));
     const notesByStart = new Map<number, Set<string | null>>();
     let previous: { at: number; time: HTMLElement; stamp: HTMLElement } | undefined;
     for (const item of rows) {
-      const color = timelineNoteColor(app, item.title, item.path, sourcePath, item.entry.relatedNotes, rules, folder);
+      const color = timelineNoteColor(app, item.title, item.path, sourcePath, item.entry.relatedNotes);
       const row = list.createDiv({
         cls: "manager-history-stream-row" + (color ? " manager-timeline-note-color" : ""),
         attr: color ? { style: "--manager-timeline-note-color: " + color } : undefined
@@ -105,14 +102,15 @@ export function renderDailyTimeline(
           const modal = new Modal(app);
           modal.titleEl.setText("Edit timeline entry");
           const titleBox = modal.contentEl.createDiv({ cls: "manager-timeline-edit-title-box" });
-          const title = titleBox.createEl("input", { type: "text", value: item.entry.detail ?? item.title, attr: { "aria-label": "Activity title" } });
+          const initialTitle = item.entry.detail ?? item.title;
+          const title = item.entry.kind === "Logged"
+            ? titleBox.createEl("textarea", { attr: { rows: "3", "aria-label": "Activity title" } })
+            : titleBox.createEl("input", { type: "text", attr: { "aria-label": "Activity title" } });
+          title.value = initialTitle;
           title.addClass("manager-timeline-edit-title");
           const editorScope = scope.addChild(new Component());
           modal.onClose = () => scope.removeChild(editorScope);
           attachJottingLinks(app, editorScope, title, titleBox, sourcePath, getCoverField);
-          let relatedNotes = item.entry.relatedNotes ?? [];
-          const refreshRelatedNotes = attachRelatedNotesEditor(app, editorScope, title, modal.contentEl, sourcePath,
-            () => relatedNotes, links => { relatedNotes = links; });
           const times = modal.contentEl.createDiv({ cls: "manager-jotting-time" });
           const field = (label: string, value: string) => {
             const group = times.createEl("label", { cls: "manager-jotting-time-field" });
@@ -153,17 +151,15 @@ export function renderDailyTimeline(
           save.onclick = async () => {
             save.disabled = true;
             title.disabled = true;
-            refreshRelatedNotes();
             try {
               const selection = { day, start: start.value.trim() };
               resolveJottingTime(selection);
-              await notes.editEntry(day, item.entry, title.value, selection, relatedNotes);
+              await notes.editEntry(day, item.entry, title.value, selection);
               modal.close();
               await readNotes();
             } catch (error) {
               new Notice(error instanceof Error ? error.message : "Could not update timeline entry.");
               save.disabled = title.disabled = false;
-              refreshRelatedNotes();
             }
           };
           modal.open();
@@ -176,10 +172,10 @@ export function renderDailyTimeline(
         addEditDot("manager-timeline-dot", "Edit timeline entry");
       }
       body.createSpan({ cls: "manager-timeline-kind manager-today-muted", text: item.label });
-      renderTimelineTitle(app, body, item.title, item.path, item.path || sourcePath, rules);
+      renderTimelineTitle(app, body, item.title, item.path, item.path || sourcePath);
       if (item.entry.relatedNotes?.length) {
         const related = body.createDiv({ cls: "manager-timeline-related-notes", attr: { role: "group", "aria-label": "Related notes" } });
-        for (const link of item.entry.relatedNotes) renderTimelineTitle(app, related, `[[${link}]]`, "", sourcePath, rules);
+        for (const link of item.entry.relatedNotes) renderTimelineTitle(app, related, `[[${link}]]`, "", sourcePath);
       }
     }
     if (!rows.length) list.createEl("p", { cls: "manager-today-muted", text: "No activity for this day yet." });
@@ -190,9 +186,9 @@ export function renderDailyTimeline(
       const row = totalsBody.createEl("tr");
       const label = row.createEl("th", { attr: { scope: "row" } });
       if (path) {
-        const color = timelineNoteColor(app, "", path, sourcePath, [], rules, folder);
+        const color = timelineNoteColor(app, "", path, sourcePath);
         if (color) row.setAttribute("style", `--manager-timeline-note-color: ${color}`);
-        renderTimelineTitle(app, label, path.split("/").pop()!.replace(/\.md$/i, ""), path, sourcePath, rules);
+        renderTimelineTitle(app, label, path.split("/").pop()!.replace(/\.md$/i, ""), path, sourcePath);
       } else {
         label.setText(path === null ? "Unlinked activities" : "Simultaneous activities");
       }

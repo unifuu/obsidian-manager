@@ -57,15 +57,6 @@
   margin: 12px 0;
 }
 
-.obsidian-eve-expense-row, .obsidian-eve-expense-row label, .obsidian-eve-expense-adder:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.obsidian-eve-expense-row { margin-bottom: 14px; }
-.obsidian-eve-expense-row input { width: min(120px, 40vw); }
-
 .obsidian-eve-progress-planner { margin-bottom: 1.25em; padding-bottom: 0.75em; border-bottom: 1px solid var(--background-modifier-border); }
 .obsidian-eve-progress-plan-list { display: flex; flex-direction: column; gap: 10px; padding: 2px 6px 2px 2px; }
 .obsidian-eve-progress-plan-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(72px, calc((100% - 24px) / 5))), 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
@@ -242,10 +233,6 @@
 .manager-settings-rules .setting-item { flex-wrap: wrap; gap: 6px 12px; }
 .manager-settings-rules .setting-item-control { flex-wrap: wrap; }
 .manager-settings-rules input { max-width: 100%; }
-.manager-timeline-folder-rule .setting-item-info { display: none; }
-.manager-timeline-folder-rule .setting-item-control { flex: 1 1 100%; justify-content: flex-start; }
-.manager-timeline-folder-rule input { flex: 1 1 8em; min-width: 0; }
-.manager-timeline-folder-rule input.manager-timeline-folder-emoji { flex: 0 1 5em; width: 5em; }
 .manager-settings-empty {
   padding: 12px 14px;
   border: 1px solid var(--background-modifier-border);
@@ -410,6 +397,7 @@
 .obsidian-eve-progress-slash { color: var(--text-muted); }
 .obsidian-eve-progress-total { font-size: 1.1em; }
 .obsidian-eve-progress-current { min-height: 1.4em; margin: -4px 0 16px; color: var(--text-normal); text-align: center; line-height: 1.4; }
+.obsidian-eve-progress-current > p { margin: 0; }
 .obsidian-eve-progress-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 520px) {
@@ -429,6 +417,13 @@
 .manager-psn-sync-title { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .manager-psn-sync-title label { flex-shrink: 0; }
 .manager-psn-sync-item p, .manager-psn-sync-item ul { margin: 5px 0; }
+.manager-nintendo-link-note { display: grid; gap: 6px; margin-top: 8px; }
+.manager-nintendo-link-note input[type="search"] { width: 100%; }
+.manager-nintendo-note-results { display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+.manager-nintendo-note-result { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px; text-align: left; }
+.manager-nintendo-note-cover { width: 30px; height: 42px; flex: 0 0 auto; object-fit: cover; border-radius: 3px; }
+.manager-nintendo-note-labels { display: grid; min-width: 0; }
+.manager-nintendo-note-labels span { overflow: hidden; color: var(--text-muted); font-size: var(--font-smaller); text-overflow: ellipsis; white-space: nowrap; }
 
 /* Media Library: compact dashboard-style workspace view. */
 .manager-library { padding: clamp(14px, 2.5vw, 28px); overflow-y: auto; --library-card-radius: 9px; }
@@ -473,29 +468,19 @@
 .manager-library-status {
   --library-status-dot: #b0b6c2;
   position: absolute;
-  inset-block-start: 8px;
-  inset-inline-start: 8px;
-  max-inline-size: calc(100% - 16px);
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+  width: 11px;
+  height: 11px;
   box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: rgb(20 22 29 / 92%);
-  color: #fff;
-  font: 600 11px/1.2 var(--font-interface);
+  border-radius: 50%;
+  border: 2px solid var(--background-primary);
+  background: var(--library-status-dot);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 55%);
   pointer-events: none;
 }
-.manager-library-status::before {
-  content: "";
-  flex: 0 0 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--library-status-dot);
-}
-.manager-library-status.is-playing { --library-status-dot: #8bbdff; }
-.manager-library-status.is-completed { --library-status-dot: #87d8a4; }
+.manager-library-status.is-playing { --library-status-dot: #35d07f; }
+.manager-library-status.is-completed { --library-status-dot: #a970ff; }
 .manager-library-status.is-on-hold { --library-status-dot: #ffc282; }
 .manager-library-edition { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
 .manager-library-dlc-badge {
@@ -716,7 +701,7 @@
 .manager-today-page button.manager-today-date.is-selected { background: var(--background-modifier-hover); color: var(--text-accent); }
 .manager-today-composer { margin: 0 0 20px; padding: 0; border: 0; border-radius: 0; }
 .manager-today-capture-box { border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: 5px 8px; }
-.manager-today-composer textarea { display: block; min-height: 30px; padding: 4px; background: transparent; box-shadow: none; }
+.manager-today-composer textarea { display: block; min-height: 5em; padding: 4px; line-height: 1.4; background: transparent; box-shadow: none; }
 .manager-today-composer .manager-today-actions { justify-content: flex-end; margin-top: 0; gap: 4px; }
 .manager-today-composer select { font-size: var(--font-ui-small); border-radius: 5px; }
 .manager-today-section { margin: 20px 0; }
@@ -728,7 +713,7 @@
 .manager-today-panel { background: transparent; border: 0; padding: 4px 0; border-radius: 0; }
 .manager-today-section-tasks .manager-today-panel,
 .manager-review-day .manager-today-panel,
-.manager-today-section-trackers .manager-today-panel { background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 9px; padding: 8px 12px; }
+.manager-today-collapsible .manager-today-panel { background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 9px; padding: 8px 12px; }
 .manager-today-section-tasks .task-list-item {
   padding-block: 0;
   margin-block: 0;
@@ -938,13 +923,14 @@
 /* Center point markers and timestamps on the first activity line, even when it wraps. */
 .manager-daily-timeline .manager-history-stream-row {
   --manager-timeline-point-line-height: calc(var(--font-ui-medium) * 1.55);
+  --manager-timeline-display-color: var(--text-faint);
 }
 .manager-daily-timeline .manager-history-stream-row > .manager-history-time,
 .manager-daily-timeline .manager-history-stream-row > .manager-history-stream-content {
   line-height: var(--manager-timeline-point-line-height);
   padding-top: 4px;
 }
-.manager-timeline-start-time { color: var(--text-accent); font-weight: var(--font-bold); }
+.manager-timeline-start-time { color: var(--manager-timeline-display-color); font-weight: var(--font-bold); }
 .manager-daily-timeline .manager-history-time { position: relative; }
 .manager-timeline-duration {
   position: absolute;
@@ -974,6 +960,7 @@
 
 .manager-timeline-edit-title-box { position: relative; margin-bottom: 8px; }
 .manager-timeline-edit-title { width: 100%; }
+.manager-timeline-edit-title:is(textarea) { min-height: 5em; resize: vertical; }
 .manager-jotting-time-field input { width: 90px; }
 
 .manager-today-page .manager-today-tabs button { display: inline-flex; align-items: center; justify-content: center; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
@@ -984,14 +971,11 @@
 .manager-daily-timeline .manager-timeline-note-color {
   --manager-timeline-display-color: color-mix(in srgb, var(--background-primary) 42%, var(--manager-timeline-note-color) 58%);
 }
-.manager-daily-timeline .manager-timeline-note-color .manager-timeline-start-time {
-  color: color-mix(in srgb, var(--text-normal) 55%, var(--manager-timeline-note-color) 45%);
-}
 .manager-daily-timeline .manager-timeline-note-color .manager-history-stream-content {
   border-left-color: var(--manager-timeline-display-color);
 }
-.manager-daily-timeline .manager-timeline-note-color .manager-history-stream-content::before,
-.manager-daily-timeline .manager-timeline-note-color button.manager-timeline-dot::after {
+.manager-daily-timeline .manager-history-stream-row .manager-history-stream-content::before,
+.manager-daily-timeline .manager-history-stream-row button.manager-timeline-dot::after {
   background: var(--manager-timeline-display-color);
 }
 
@@ -1045,6 +1029,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.manager-devs .manager-today-actions button.manager-devs-aliases-toggle[aria-pressed="true"] {
+  background: var(--background-modifier-hover);
+  color: var(--text-accent);
 }
 .manager-devs-layout {
   display: grid;
@@ -1119,7 +1107,24 @@
   width: 100%;
   min-height: 32px;
   padding-inline-start: 30px;
+  padding-inline-end: 34px;
 }
+.manager-devs-search::-webkit-search-cancel-button { display: none; }
+.manager-devs button.manager-devs-search-clear {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.manager-devs button.manager-devs-search-clear:hover { background: var(--background-modifier-hover); }
+.manager-devs button.manager-devs-search-clear[hidden] { display: none; }
 .manager-devs .manager-devs-category-select { display: none; }
 .manager-devs-results-title h2 { margin: 0; overflow-wrap: anywhere; }
 .manager-devs-muted { color: var(--text-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
@@ -1140,13 +1145,75 @@
   stroke-width: 1px;
   stroke-linecap: square;
 }
-.manager-devs-rows { margin: 0; padding: 0; list-style: none; }
-.manager-devs-rows > li + li {
-  border-top: 1px solid color-mix(in srgb, var(--text-normal) 14%, transparent);
+.manager-devs-rows {
+  --devs-row-divider: color-mix(in srgb, var(--text-normal) 14%, transparent);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.manager-devs-rows > li.has-related-pin { position: relative; }
-.manager-devs .has-related-pin > button.manager-devs-note { padding-right: 36px; }
-.manager-devs button.manager-devs-related-pin {
+.manager-devs-rows > li + li:not(.is-devs-child) {
+  border-top: 1px solid var(--devs-row-divider);
+}
+.manager-devs-rows > li {
+  --devs-note-indent: 0px;
+  position: relative;
+}
+.manager-devs button.manager-devs-note {
+  padding-right: 36px;
+  padding-inline-start: calc(30px + var(--devs-note-indent));
+}
+.manager-devs-rows > li.is-devs-child {
+  --devs-note-indent: min(calc(var(--devs-note-depth) * 16px), 36%);
+}
+.manager-devs-rows > li.is-devs-child::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: calc(16px + var(--devs-note-indent)) 0;
+  border-top: 1px solid var(--devs-row-divider);
+  pointer-events: none;
+}
+.manager-devs-rows > li.is-devs-child::after {
+  --devs-guide-direction: to right;
+  --devs-guide-pattern: repeating-linear-gradient(var(--devs-guide-direction),
+    transparent 0 12px, var(--background-modifier-border) 12px 13px, transparent 13px 16px);
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 0;
+  width: var(--devs-note-indent);
+  background-image: var(--devs-guide-pattern), var(--devs-guide-pattern);
+  background-size: 100% calc(100% - 6px), min(calc(var(--devs-continuing-guides) * 16px), 100%) 100%;
+  background-repeat: no-repeat;
+  background-position: top left;
+  pointer-events: none;
+}
+.manager-devs-rows > li.is-devs-child:dir(rtl)::after {
+  --devs-guide-direction: to left;
+  background-position: top right;
+}
+.manager-devs-tree-guide-extension {
+  position: absolute;
+  inset-inline-start: calc(12px + var(--devs-note-indent));
+  inset-block: 25px 0;
+  width: 1px;
+  background: var(--background-modifier-border);
+  pointer-events: none;
+}
+.manager-devs button.manager-devs-tree-toggle {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: var(--devs-note-indent);
+  inset-block-start: 3px;
+  width: 25px;
+  height: 27px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.manager-devs button.manager-devs-tree-toggle:hover { background: var(--background-modifier-hover); }
+.manager-devs button.manager-devs-relate {
   position: absolute;
   top: 50%;
   right: 2px;
@@ -1159,7 +1226,7 @@
   box-shadow: none;
   color: var(--text-muted);
 }
-.manager-devs button.manager-devs-related-pin:is(:hover, [aria-pressed="true"]) {
+.manager-devs button.manager-devs-relate:is(:hover, [aria-pressed="true"]) {
   background: var(--background-modifier-hover);
   color: var(--text-accent);
 }

@@ -13,8 +13,8 @@ type LibraryTab = MediaKind | "all";
 const TAB_ORDER: LibraryTab[] = ["all", ...MEDIA_ORDER];
 const ALL_CATEGORY = { label: "All media", singular: "media", icon: "library", active: "In progress" };
 
-type Filters = { query: string; status: LibraryStatus | "all"; platform: string; sort: LibrarySort };
-const newFilters = (tab: LibraryTab): Filters => ({ query: "", status: "playing", platform: "", sort: defaultLibrarySort(tab, "playing") });
+type Filters = { query: string; status: LibraryStatus | "all"; platform: string; sort: LibrarySort; includeDlc: boolean };
+const newFilters = (tab: LibraryTab): Filters => ({ query: "", status: "playing", platform: "", sort: defaultLibrarySort(tab, "playing"), includeDlc: true });
 
 interface LibraryActions {
   getFolder: MediaFolderSetting;
@@ -262,6 +262,16 @@ class GameLibraryView extends ItemView {
     search.value = this.filter.query;
     search.addEventListener("input", () => { this.filter.query = search.value; this.renderCards(); });
     if (focusedSearch) search.focus();
+    if (this.kind === "game") {
+      const dlc = filters.createEl("button", { text: "Include DLC", attr: { "aria-pressed": String(this.filter.includeDlc), title: "Show or hide downloadable content" } });
+      dlc.toggleClass("mod-cta", this.filter.includeDlc);
+      dlc.addEventListener("click", () => {
+        this.filter.includeDlc = !this.filter.includeDlc;
+        dlc.setAttribute("aria-pressed", String(this.filter.includeDlc));
+        dlc.toggleClass("mod-cta", this.filter.includeDlc);
+        this.renderCards();
+      });
+    }
     const toggle = filters.createEl("button", { cls: "manager-library-filter-toggle", text: "Filters", attr: { "aria-expanded": String(this.filtersExpanded) } });
     const options = filters.createDiv({ cls: "manager-library-filter-options", attr: { role: "group", "aria-label": "Filters, sort, and layout" } });
     options.toggleClass("is-expanded", this.filtersExpanded);
@@ -323,7 +333,7 @@ class GameLibraryView extends ItemView {
 
   private renderCards(): void {
     this.cardsEl.empty();
-    const games = filterLibrary(this.entries, { query: this.filter.query, status: this.filter.status, platform: this.kind === "game" ? this.filter.platform : "", origin: this.kind === "game" || this.kind === "all" ? "" : this.filter.platform, sort: this.filter.sort });
+    const games = filterLibrary(this.entries, { query: this.filter.query, status: this.filter.status, platform: this.kind === "game" ? this.filter.platform : "", origin: this.kind === "game" || this.kind === "all" ? "" : this.filter.platform, sort: this.filter.sort, includeDlc: this.kind !== "game" || this.filter.includeDlc });
     this.resultEl.setText(`${games.length} of ${this.entries.length} ${this.kind === "all" ? "items" : this.category.label.toLowerCase()}`);
     if (!games.length) {
       const empty = this.cardsEl.createDiv({ cls: "manager-library-empty" });
@@ -373,7 +383,9 @@ class GameLibraryView extends ItemView {
       const image = open.createEl("img", { attr: { src: cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
       image.addEventListener("error", fallback, { once: true });
     } else fallback();
-    card.createSpan({ cls: `manager-library-status is-${game.status}`, text: statusLabel });
+    const status = open.createSpan({ cls: `manager-library-status is-${game.status}` });
+    status.setAttribute("aria-label", statusLabel);
+    status.setAttribute("title", statusLabel);
     const body = card.createDiv({ cls: "manager-library-card-body" });
     const type = body.createDiv({ cls: "manager-library-item-type manager-library-muted" });
     setIcon(type.createSpan(), CATEGORIES[game.kind].icon);

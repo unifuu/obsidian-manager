@@ -1,7 +1,7 @@
 import { Frontmatter, isGameNote } from "./matching";
 
 export function gameNoteFilename(title: string): string {
-  const basename = title.replace(/[<>:"/\\|?*#[\]^]/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "");
+  const basename = title.replace(/:/g, " - ").replace(/[<>"/\\|?*#[\]^]/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "");
   if (!basename) throw new Error("This game title cannot be used as a note filename.");
   return basename + ".md";
 }

@@ -1,12 +1,13 @@
 import { App, ButtonComponent, getFrontMatterInfo, Modal, normalizePath, Notice, parseYaml, Platform, Plugin, SecretComponent, Setting, stringifyYaml, TFile, TFolder } from "obsidian";
 import { desktopRequest, steamRequest } from "./desktop-http";
-import { applyPatch, canApplyPatch, Frontmatter, GameNote, gameNoteTitles, GameSyncService, isGameNote, localDate, matchServiceGames, normalizeTitle, PsnGame, SyncMatch } from "./matching";
+import { applyPatch, canApplyPatch, Frontmatter, GameNote, gameNoteTitles, GameSyncService, isGameNote, localDate, makeServicePatch, matchServiceGames, normalizeTitle, PsnGame, SyncMatch } from "./matching";
 import { gameNoteFilename, gameTemplateProperties } from "./game-note-template";
 import { combinedPlaytime, formatHours } from "./library-model";
 import { parseNintendoImport } from "./nintendo";
 import { PlayStationProvider } from "./playstation";
 import { SteamProvider } from "./steam";
 import { addVaultFolderSuggest } from "../settings/settings-input-suggest";
+import { coverUrl } from "./library-notes";
 
 export interface GameLibrarySettings {
   psnGameFolder: string;
@@ -18,6 +19,7 @@ export interface GameLibrarySettings {
   psnClientSecretId: string;
   steamId: string;
   steamApiKeySecretId: string;
+  nintendoNoteLinks: Record<string, string>;
 }
 
 export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
@@ -29,12 +31,16 @@ export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
   psnNpssoSecretId: "",
   psnClientSecretId: "",
   steamId: "",
-  steamApiKeySecretId: ""
+  steamApiKeySecretId: "",
+  nintendoNoteLinks: {}
 };
 
 export function normalizeGameLibrarySettings(input: Partial<GameLibrarySettings>): GameLibrarySettings {
   const read = (key: keyof GameLibrarySettings, fallback: string) => typeof input[key] === "string" ? input[key]!.trim() : fallback;
-  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", "") };
+  const links = input.nintendoNoteLinks && typeof input.nintendoNoteLinks === "object" && !Array.isArray(input.nintendoNoteLinks)
+    ? Object.fromEntries(Object.entries(input.nintendoNoteLinks).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1].trim()).map(([id, path]) => [id, path.trim()]))
+    : {};
+  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", ""), nintendoNoteLinks: links };
 }
 
 function supported(app: App): boolean {
@@ -179,7 +185,8 @@ class SyncPreview extends Modal {
   private selected = new Set<SyncMatch>();
 
   constructor(
-    app: App, private sourceLabel: string, private idProperty: string, private matches: SyncMatch[],
+    app: App, private sourceLabel: string, private service: GameSyncService, private idProperty: string, private matches: SyncMatch[], private notes: GameNote[],
+    private onNintendoLink: (game: PsnGame, note: GameNote) => Promise<void>, private getCoverField: () => string,
     private apply: (matches: SyncMatch[]) => Promise<void>, private onDone: () => void,
     private canCreate: (match: SyncMatch) => boolean, private createNote: (game: PsnGame) => Promise<void>
   ) {
@@ -188,14 +195,17 @@ class SyncPreview extends Modal {
   }
 
   onOpen(): void {
+    this.contentEl.empty();
     this.modalEl.addClass("manager-psn-sync-modal");
     this.titleEl.setText(`${this.sourceLabel} sync preview`);
     const matched = this.matches.filter((match) => match.note).length;
     this.contentEl.createEl("p", { text: `${this.matches.length} played titles · ${matched} matched · ${this.matches.length - matched} unmatched or ambiguous` });
-    this.contentEl.createEl("p", { text: "Review the proposed updates below. Use Create note to add a game from your template." });
+    this.contentEl.createEl("p", { text: this.idProperty === "nintendo_id"
+      ? "Review the proposed updates. Link unmatched titles to an existing note, or create a note for a game you have not added yet."
+      : "Review the proposed updates below. Use Create note to add a game from your template." });
     const list = this.contentEl.createDiv({ cls: "manager-psn-sync-list" });
-    const hasCopyId = this.idProperty === "psn_id" || this.idProperty === "steam_id";
-    const idLabel = this.idProperty === "steam_id" ? "Steam App ID" : "PlayStation title ID";
+    const hasCopyId = this.idProperty !== "nintendo_id";
+    const idLabel = this.idProperty === "steam_id" ? "Steam App ID" : this.idProperty === "nintendo_id" ? "Nintendo game ID" : "PlayStation title ID";
     if (hasCopyId) list.addClass("manager-psn-sync-selectable");
     let applyButton: ButtonComponent;
     const updateCount = () => { applyButton.setButtonText(`Apply ${this.selected.size} updates`).setDisabled(!this.selected.size || this.applying); };
@@ -252,6 +262,41 @@ class SyncPreview extends Modal {
           }
         };
       }
+      if (this.idProperty === "nintendo_id" && !match.note && match.reason === "No matching note" && this.notes.length) {
+        const link = item.createDiv({ cls: "manager-nintendo-link-note" });
+        const search = link.createEl("input", { attr: { type: "search", placeholder: "Search game notes", "aria-label": `Search game notes for ${match.game.title}` } });
+        const results = link.createDiv({ cls: "manager-nintendo-note-results" });
+        const renderResults = () => {
+          results.empty();
+          const query = search.value.trim().toLocaleLowerCase();
+          const filtered = this.notes.filter(note => `${note.title} ${note.path}`.toLocaleLowerCase().includes(query)).slice(0, 12);
+          if (!filtered.length) {
+            results.createEl("span", { cls: "setting-item-description", text: "No matching game notes." });
+            return;
+          }
+          for (const note of filtered) {
+            const result = results.createEl("button", { cls: "manager-nintendo-note-result", attr: { type: "button" } });
+            const file = this.app.vault.getAbstractFileByPath(note.path);
+            const cover = file instanceof TFile ? coverUrl(this.app, file, note.properties[this.getCoverField()]) : null;
+            if (cover) result.createEl("img", { cls: "manager-nintendo-note-cover", attr: { src: cover, alt: "", loading: "lazy" } });
+            const labels = result.createDiv({ cls: "manager-nintendo-note-labels" });
+            labels.createEl("strong", { text: note.title });
+            labels.createEl("span", { text: note.path });
+            result.addEventListener("click", () => {
+              void this.onNintendoLink(match.game, note).then(() => {
+                match.note = note;
+                match.patch = makeServicePatch(this.service, match.game, note.properties, localDate(new Date()));
+                match.reason = "Linked note";
+                match.manual = true;
+                if (Object.keys(match.patch).length) this.selected.add(match);
+                this.onOpen();
+              }).catch(error => new Notice(error instanceof Error ? error.message : "Could not remember this game-note link."));
+            });
+          }
+        };
+        search.addEventListener("input", renderResults);
+        renderResults();
+      }
       if (match.note && Object.keys(match.patch ?? {}).length) {
         const label = title.createEl("label");
         const checkbox = label.createEl("input", { type: "checkbox" });
@@ -266,7 +311,7 @@ class SyncPreview extends Modal {
         const changes = item.createEl("ul");
         for (const [key, value] of Object.entries(match.patch!)) changes.createEl("li", { text: `${key}: ${displayValue(match.note.properties[key])} → ${displayValue(value)}` });
       } else {
-        item.createEl("p", { cls: "setting-item-description", text: match.note ? `${match.note.path}: already up to date` : `${match.reason}. Set the correct note's ${this.idProperty} to this ID and sync again if needed.` });
+        item.createEl("p", { cls: "setting-item-description", text: match.note ? `${match.note.path}: already up to date` : match.reason });
       }
     }
     const actions = new Setting(this.contentEl);
@@ -300,13 +345,14 @@ class NintendoImportModal extends Modal {
 
   onOpen(): void {
     this.titleEl.setText("Import Nintendo play history");
-    this.contentEl.createEl("p", { text: "Paste a JSON export from Nintendo Store or Switch activity. Nothing is sent to Nintendo; you will review matched note changes before applying them." });
-    this.contentEl.createEl("pre", { text: '{\n  "games": [\n    { "title": "Example Game", "playtime_hours": 42.5, "last_played": "2026-12-10" }\n  ]\n}' });
-    const input = this.contentEl.createEl("textarea", { attr: { rows: "12", placeholder: "Paste Nintendo play-history JSON", "aria-label": "Nintendo play-history JSON" } });
+    this.contentEl.createEl("p", { text: "Choose a Nintendo play-history JSON file. Nothing is sent to Nintendo; you will review matched note changes before applying them." });
+    const input = this.contentEl.createEl("input", { attr: { type: "file", accept: ".json,application/json", "aria-label": "Nintendo play-history JSON file" } });
     const actions = new Setting(this.contentEl);
-    actions.addButton(button => button.setButtonText("Preview import").setCta().onClick(() => {
+    actions.addButton(button => button.setButtonText("Preview import").setCta().onClick(async () => {
       try {
-        this.importGames(parseNintendoImport(input.value));
+        const file = input.files?.[0];
+        if (!file) throw new Error("Choose a Nintendo play-history JSON file first.");
+        this.importGames(parseNintendoImport(await file.text()));
         this.close();
       } catch (error) {
         new Notice(error instanceof Error ? error.message : "Nintendo import could not be read.");
@@ -320,7 +366,7 @@ class NintendoImportModal extends Modal {
 
 export class GameLibrarySync {
   private busy = false;
-  constructor(private app: App, private getSettings: () => GameLibrarySettings) {}
+  constructor(private app: App, private getSettings: () => GameLibrarySettings, private saveSettings: () => Promise<void>, private getCoverField: () => string) {}
 
   register(plugin: Plugin): void {
     plugin.addCommand({ id: "game-library-sync-playstation", name: "Game Library: Sync PlayStation games", checkCallback: (checking) => {
@@ -405,8 +451,25 @@ export class GameLibrarySync {
   private openPreview(service: GameSyncService, label: string, games: PsnGame[], notes: GameNote[], settings: GameLibrarySettings): void {
     const ids: Record<GameSyncService, string> = { psn: "psn_id", steam: "steam_id", nintendo: "nintendo_id" };
     const matches = matchServiceGames(service, games, notes, localDate(new Date()));
+    if (service === "nintendo") {
+      const noteByPath = new Map(notes.map(note => [note.path, note]));
+      for (const match of matches) {
+        const path = settings.nintendoNoteLinks[match.game.id];
+        const note = path ? noteByPath.get(path) : undefined;
+        if (!note || match.note) continue;
+        match.note = note;
+        match.patch = makeServicePatch(service, match.game, note.properties, localDate(new Date()));
+        match.reason = "Remembered link";
+        match.manual = true;
+      }
+    }
     new SyncPreview(
-      this.app, label, ids[service], matches,
+      this.app, label, service, ids[service], matches, notes,
+      async (game, note) => {
+        settings.nintendoNoteLinks[game.id] = note.path;
+        Object.assign(this.getSettings(), { nintendoNoteLinks: settings.nintendoNoteLinks });
+        await this.saveSettings();
+      }, this.getCoverField,
       selected => this.applyMatches(service, label, games, settings, selected),
       () => { this.busy = false; },
       match => match.reason === "No matching note" && !hasGameTitle(match.game, notes),
@@ -436,11 +499,14 @@ export class GameLibrarySync {
     service: GameSyncService, label: string, games: PsnGame[], settings: GameLibrarySettings, selected: SyncMatch[]
   ): Promise<void> {
     let applied = 0, skipped = 0, failed = 0;
-    const fresh = matchServiceGames(service, games, await scopedNotes(this.app, settings.psnGameFolder), localDate(new Date()));
+    const currentNotes = await scopedNotes(this.app, settings.psnGameFolder);
+    const fresh = matchServiceGames(service, games, currentNotes, localDate(new Date()));
     const byId = new Map(fresh.map((match) => [match.game.id.toUpperCase(), match]));
     for (const match of selected) {
       const note = match.note;
-      if (!note || !match.patch || byId.get(match.game.id.toUpperCase())?.note?.path !== note.path) { skipped++; continue; }
+      if (!note || !match.patch || (match.manual
+        ? !currentNotes.some(current => current.path === note.path)
+        : byId.get(match.game.id.toUpperCase())?.note?.path !== note.path)) { skipped++; continue; }
       const file = this.app.vault.getAbstractFileByPath(note.path);
       if (!(file instanceof TFile)) { skipped++; continue; }
       try {

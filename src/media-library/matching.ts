@@ -52,6 +52,7 @@ export interface SyncMatch {
   note?: GameNote;
   reason: string;
   patch?: SyncPatch;
+  manual?: boolean;
 }
 
 function strings(value: unknown): string[] {
@@ -109,7 +110,7 @@ export function makePatch(game: PsnGame, properties: Frontmatter, date: string):
 
 export function makeServicePatch(service: GameSyncService, game: PsnGame, properties: Frontmatter, date: string): SyncPatch {
   const config = SYNC_SERVICES[service];
-  const patch: SyncPatch = { [config.idProperty]: game.id };
+  const patch: SyncPatch = service === "nintendo" ? {} : { [config.idProperty]: game.id };
   if (game.hours !== undefined) patch[config.hoursProperty] = game.hours;
   if (game.lastPlayed !== undefined) patch[config.lastPlayedProperty] = game.lastPlayed;
   patch[config.syncedProperty] = date;

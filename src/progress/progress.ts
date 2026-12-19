@@ -1,6 +1,6 @@
-import { addIcon, App, Modal, Notice, Plugin, requestUrl, setIcon, TFile } from "obsidian";
+import { addIcon, App, Component, MarkdownRenderer, Modal, Notice, Plugin, requestUrl, setIcon, TFile } from "obsidian";
 import { isMediaNote } from "../media-library/matching";
-import { Chapter, chaptersFromTableOfContents, syncChapterChecklist } from "./book-chapters";
+import { Chapter, chaptersFromTableOfContents, ChecklistItem, initialProgress, parseProgressChecklist, syncChapterChecklist, updateProgressChecklist } from "./book-chapters";
 import { completePlannedPeriod, scheduleDate, updateSchedulePeriod } from "../schedule/schedule-model";
 
 const PROGRESS_ICON_ID = "obsidian-eve-progress-checklist";
@@ -8,59 +8,24 @@ const PROGRESS_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 
 type Frontmatter = Record<string, unknown>;
 
-type ChecklistItem = {
-  done: boolean;
-  number: number;
-  title: string;
-  lineIndex: number;
-};
-
 type Episode = { number: number; title: string };
 type ProgressData = { items: ChecklistItem[]; total: number };
 type OpenLibraryDetails = { title?: string; table_of_contents?: unknown };
 type OpenLibraryBookResponse = Record<string, { details?: OpenLibraryDetails }>;
 
 function isGameNote(frontmatter: Frontmatter): boolean { return isMediaNote(frontmatter, "game"); }
+function isMovieNote(frontmatter: Frontmatter): boolean { return isMediaNote(frontmatter, "movie"); }
 function isAnimeNote(frontmatter: Frontmatter): boolean { return isMediaNote(frontmatter, "anime"); }
 function isBookNote(frontmatter: Frontmatter): boolean { return isMediaNote(frontmatter, "book"); }
+function supportsProgressOrStatusReset(frontmatter: Frontmatter): boolean {
+  return isGameNote(frontmatter) || isMovieNote(frontmatter) || isAnimeNote(frontmatter) || isBookNote(frontmatter);
+}
 
 function frontmatterText(value: unknown): string {
   const first = Array.isArray(value) ? value[0] : value;
   if (typeof first !== "string") return "";
   const match = first.trim().match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/);
   return match ? (match[2] || match[1]).trim() : first.trim();
-}
-
-function parseChecklist(content: string, section: "Chapters" | "Episodes"): ChecklistItem[] {
-  const lines = content.split(/\r?\n/);
-  const heading = new RegExp(`^##\\s+${section}\\s*$`, "i");
-  const headingIndex = lines.findIndex((line) => heading.test(line));
-  if (headingIndex < 0) return [];
-  const endIndex = lines.findIndex((line, index) => index > headingIndex && /^#{1,2}\s/.test(line));
-  const items: ChecklistItem[] = [];
-  for (let index = headingIndex + 1; index < (endIndex < 0 ? lines.length : endIndex); index++) {
-    const match = lines[index].match(/^\s*[-*+]\s+\[([ xX])\]\s+(\d+)\s*(?:[.)]|:|-)\s*(.*?)\s*$/);
-    if (match?.[3]) items.push({ done: match[1].toLowerCase() === "x", number: Number(match[2]), title: match[3], lineIndex: index });
-  }
-  return items;
-}
-
-function initialProgress(items: ChecklistItem[], rawProgress: unknown, total: number): number {
-  const checked = items.filter((item) => item.done).length;
-  const stored = Number(rawProgress);
-  const value = checked > 0 ? checked : Number.isFinite(stored) && stored >= 0 ? Math.round(stored) : 0;
-  return Math.max(0, Math.min(total, value));
-}
-
-function updateChecklist(content: string, progress: number, section: "Chapters" | "Episodes"): string {
-  const items = parseChecklist(content, section);
-  if (!items.length) return content;
-  const lines = content.split(/\r?\n/);
-  const completed = Math.max(0, Math.min(items.length, Math.round(progress)));
-  items.forEach((item, index) => {
-    lines[item.lineIndex] = lines[item.lineIndex].replace(/\[([ xX])\]/, index < completed ? "[x]" : "[ ]");
-  });
-  return lines.join(content.includes("\r\n") ? "\r\n" : "\n");
 }
 
 function syncEpisodeChecklist(content: string, episodes: Episode[]): string {
@@ -72,7 +37,7 @@ function syncEpisodeChecklist(content: string, episodes: Episode[]): string {
     return `${content.replace(/\s*$/, "")}${lineEnding}${lineEnding}## Episodes${lineEnding}${lineEnding}${entries.join(lineEnding)}${lineEnding}`;
   }
   const endIndex = lines.findIndex((line, index) => index > headingIndex && /^#{1,2}\s/.test(line));
-  const items = parseChecklist(content, "Episodes");
+  const items = parseProgressChecklist(content, "Episodes");
   const byNumber = new Map(items.map((item) => [item.number, item]));
   for (const episode of episodes) {
     const existing = byNumber.get(episode.number);
@@ -108,11 +73,13 @@ async function requestWithRetry(options: Parameters<typeof requestUrl>[0]) {
 
 class ProgressModal extends Modal {
   private progress: number;
+  private markdownComponent = new Component();
 
   constructor(
     app: App,
     private title: string,
     private cover: string,
+    private sourcePath: string,
     private items: ChecklistItem[],
     initial: number,
     private total: number,
@@ -127,6 +94,7 @@ class ProgressModal extends Modal {
   }
 
   onOpen(): void {
+    this.markdownComponent.load();
     this.modalEl.addClass("obsidian-eve-progress-modal");
     this.contentEl.addClass("obsidian-eve-progress-content");
     const tools = this.contentEl.createDiv({ cls: "obsidian-eve-progress-tools" });
@@ -157,17 +125,26 @@ class ProgressModal extends Modal {
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: "Save", cls: "mod-cta" });
 
+    let currentRender = 0;
     const render = () => {
       const percent = this.total ? Math.round((this.progress / this.total) * 100) : 0;
       input.value = String(this.progress);
       fill.style.width = `${percent}%`;
       percentage.setText(`${percent}%`);
-      const item = this.progress > 0 ? this.items[this.progress - 1] : undefined;
-      current.setText(item
-        ? `${this.progress}. ${item.title}`
-        : this.total
+      const item = this.progress > 0 ? this.items.find((chapter) => chapter.number === this.progress) : undefined;
+      const version = ++currentRender;
+      current.empty();
+      if (item) {
+        void MarkdownRenderer.render(this.app, `${this.progress}. ${item.title}`, current, this.sourcePath, this.markdownComponent)
+          .catch((error) => {
+            console.error("Could not render current chapter title.", error);
+            if (version === currentRender) current.setText(`${this.progress}. ${item.title}`);
+          });
+      } else {
+        current.setText(this.total
           ? `${this.unit === "episodes" ? "Episode" : "Chapter"} ${this.progress} of ${this.total}`
           : `No ${this.unit === "episodes" ? "episode" : "chapter"} count configured.`);
+      }
     };
     const setProgress = (value: string | number) => {
       this.progress = Math.max(0, Math.min(this.total, Math.round(Number(value) || 0)));
@@ -218,7 +195,10 @@ class ProgressModal extends Modal {
     render();
   }
 
-  onClose(): void { this.contentEl.empty(); }
+  onClose(): void {
+    this.markdownComponent.unload();
+    this.contentEl.empty();
+  }
 }
 
 class ReplayModal extends Modal {
@@ -269,6 +249,37 @@ class ReplayModal extends Modal {
   onClose(): void { this.contentEl.empty(); }
 }
 
+class StatusResetModal extends Modal {
+  constructor(app: App, private title: string, private cover: string, private onReset: () => Promise<void>) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("obsidian-eve-progress-modal");
+    this.contentEl.addClass("obsidian-eve-progress-content");
+    const header = this.contentEl.createDiv({ cls: "obsidian-eve-progress-header" });
+    header.createDiv({ cls: "obsidian-eve-progress-title", text: this.title });
+    if (this.cover) header.createEl("img", { cls: "obsidian-eve-progress-cover", attr: { src: this.cover, alt: "" } });
+    this.contentEl.createEl("p", { text: "Reset this movie's status?" });
+    const actions = this.contentEl.createDiv({ cls: "obsidian-eve-progress-actions" });
+    actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
+    const reset = actions.createEl("button", { text: "Reset status", cls: "mod-cta" });
+    reset.addEventListener("click", async () => {
+      reset.disabled = true;
+      try {
+        await this.onReset();
+        this.close();
+      } catch (error) {
+        console.error(error);
+        new Notice(`Could not reset status: ${error instanceof Error ? error.message : String(error)}`);
+        reset.disabled = false;
+      }
+    });
+  }
+
+  onClose(): void { this.contentEl.empty(); }
+}
+
 export class ProgressTracker {
   constructor(private app: App) {}
 
@@ -277,11 +288,11 @@ export class ProgressTracker {
     plugin.addCommand({
       id: "update-active-note-progress",
       icon: PROGRESS_ICON_ID,
-      name: "Update progress for active game, anime, or book note",
+      name: "Update progress or reset status for active media note",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
-        if (!(file instanceof TFile) || (!isGameNote(frontmatter) && !isAnimeNote(frontmatter) && !isBookNote(frontmatter))) return false;
+        if (!(file instanceof TFile) || !supportsProgressOrStatusReset(frontmatter)) return false;
         if (!checking) void this.open(file, frontmatter);
         return true;
       }
@@ -291,7 +302,7 @@ export class ProgressTracker {
   openActiveNote(): boolean {
     const file = this.app.workspace.getActiveFile();
     const frontmatter = file ? this.app.metadataCache.getFileCache(file)?.frontmatter ?? {} : {};
-    if (!(file instanceof TFile) || (!isGameNote(frontmatter) && !isAnimeNote(frontmatter) && !isBookNote(frontmatter))) {
+    if (!(file instanceof TFile) || !supportsProgressOrStatusReset(frontmatter)) {
       return false;
     }
     void this.open(file, frontmatter);
@@ -300,7 +311,7 @@ export class ProgressTracker {
 
   openMediaNote(file: TFile): void {
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    if (!isGameNote(frontmatter) && !isAnimeNote(frontmatter) && !isBookNote(frontmatter)) { new Notice("This note does not support progress tracking."); return; }
+    if (!supportsProgressOrStatusReset(frontmatter)) { new Notice("This note does not support progress tracking or status reset."); return; }
     void this.open(file, frontmatter);
   }
 
@@ -359,7 +370,7 @@ export class ProgressTracker {
     await this.app.fileManager.processFrontMatter(file, (properties) => {
       properties.episodes = Math.max(Number(properties.episodes) || 0, episodes[episodes.length - 1].number);
     });
-    const items = parseChecklist(updated, "Episodes");
+    const items = parseProgressChecklist(updated, "Episodes");
     return { items, total: Math.max(...episodes.map((episode) => episode.number)) };
   }
 
@@ -403,12 +414,21 @@ export class ProgressTracker {
     await this.app.fileManager.processFrontMatter(file, (properties) => {
       properties.chapters = total;
     });
-    return { items: parseChecklist(updated, "Chapters"), total };
+    return { items: parseProgressChecklist(updated, "Chapters"), total };
   }
 
   private async open(file: TFile, frontmatter: Frontmatter): Promise<void> {
     try {
       const title = frontmatterText(frontmatter.title) || file.basename;
+      if (isMovieNote(frontmatter)) {
+        new StatusResetModal(this.app, title, frontmatterText(frontmatter.cover), async () => {
+          await this.app.fileManager.processFrontMatter(file, (properties) => {
+            properties.status = null;
+          });
+          new Notice("Movie status reset.");
+        }).open();
+        return;
+      }
       if (isGameNote(frontmatter) && scheduleDate(frontmatter.finished) && frontmatter.status !== true) {
         new ReplayModal(
           this.app, title, scheduleDate(frontmatter.start) ?? today(), scheduleDate(frontmatter.target),
@@ -419,7 +439,7 @@ export class ProgressTracker {
       }
       const content = await this.app.vault.read(file);
       const section = isAnimeNote(frontmatter) ? "Episodes" : "Chapters";
-      const items = parseChecklist(content, section);
+      const items = parseProgressChecklist(content, section);
       const totalProperty = isAnimeNote(frontmatter) ? frontmatter.episodes : frontmatter.chapters;
       const configuredTotal = Number(Array.isArray(totalProperty) ? totalProperty[0] : totalProperty);
       const propertyTotal = Number.isFinite(configuredTotal) && configuredTotal > 0 ? Math.floor(configuredTotal) : 0;
@@ -430,6 +450,7 @@ export class ProgressTracker {
         this.app,
         title,
         cover,
+        file.path,
         items,
         initialProgress(items, frontmatter.progress, total),
         total,
@@ -437,10 +458,10 @@ export class ProgressTracker {
         async (progress, data) => {
           if (data.items.length) {
             const latestContent = await this.app.vault.read(file);
-            if (parseChecklist(latestContent, section).length !== data.items.length) {
+            if (parseProgressChecklist(latestContent, section).length !== data.items.length) {
               throw new Error(`The ${section.toLowerCase()} checklist changed while the progress window was open. Reopen it and try again.`);
             }
-            const updatedContent = updateChecklist(latestContent, progress, section);
+            const updatedContent = updateProgressChecklist(latestContent, progress, section);
             if (updatedContent !== latestContent) await this.app.vault.modify(file, updatedContent);
           }
           await this.app.fileManager.processFrontMatter(file, (properties) => {

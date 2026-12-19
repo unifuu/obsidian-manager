@@ -1,19 +1,19 @@
-import { getLinkpath, ItemView, Menu, Modal, Notice, Plugin, setIcon, stringifyYaml, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { getFrontMatterInfo, getLinkpath, ItemView, Menu, Modal, Notice, parseYaml, Plugin, setIcon, stringifyYaml, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { extractLinkPath } from "../shared/note-links";
 import { addNoteCategory, categoryKey, FEATURED_CATEGORIES, linkLabel, moveNoteCategory, noteCategories } from "./categories";
-import { devNoteFileName } from "./new-note";
-import { addRelatedNote, metadataValues, SEARCHABLE_FIELDS } from "./note-metadata";
+import { DEVS_FOLDER as ROOT, devNoteFileName, inDevs } from "./new-note";
+import { addRelatedNote, devSearchMatcher, metadataEntries, metadataValues, SEARCHABLE_FIELDS } from "./note-metadata";
+import { checkParentChain, setNoteParent, TreeRow, treeRows, visibleTreeRows } from "./note-tree";
+import { DevsProperty, PropertySnapshot, propertySnapshot, restoreProperty, sameProperty } from "./note-undo";
 import { attachRelatedLines, RelatedLineRow } from "./related-lines";
 
 const VIEW_TYPE = "manager-devs";
-const ROOT = "💻 Devs";
 const ICON = "code-2";
 const PAGE_SIZE = 30;
 const NOTE_DRAG_TYPE = "application/x-manager-devs-note";
 const noteTitleOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 const SORT_OPTIONS = [["title", "A–Z"], ["recent", "Recent"]] as const;
 
-function inDevs(path: string): boolean { return path === ROOT || path.startsWith(ROOT + "/"); }
 function noteFolders(file: TFile): string[] {
   return file.path.slice(ROOT.length + 1).split("/").slice(0, -1);
 }
@@ -31,6 +31,14 @@ interface DashboardNote {
   categoryValues: string[];
   aliases: string[];
   related: string[];
+  parentPath?: string;
+}
+
+interface NoteEdit {
+  file: TFile;
+  key: DevsProperty;
+  before: PropertySnapshot;
+  after: PropertySnapshot;
 }
 
 class DevsView extends ItemView {
@@ -39,16 +47,28 @@ class DevsView extends ItemView {
   private category = "";
   private selectedCategoryLabel = "";
   private visibleLimit = PAGE_SIZE;
+  private collapsedBranches = new Set<string>();
+  private collapsedFilterBranches = new Set<string>();
   private sort: (typeof SORT_OPTIONS)[number][0] = "recent";
   private dragged?: DashboardNote;
   private search!: HTMLInputElement;
+  private clearSearchButton!: HTMLButtonElement;
   private categories!: HTMLElement;
   private categorySelect!: HTMLSelectElement;
   private results!: HTMLElement;
   private list!: HTMLElement;
   private redrawRelatedLines?: () => void;
-  private pinnedRelatedPath?: string;
+  private linkSource?: TFile;
+  private linking = false;
+  private editQueue = Promise.resolve();
+  private pendingEdits = 0;
+  private lastEdit: NoteEdit[] = [];
+  private undoButton!: HTMLButtonElement;
   private add!: HTMLButtonElement;
+
+  constructor(leaf: WorkspaceLeaf, private showAliases: () => boolean, private saveShowAliases: (show: boolean) => Promise<void>) {
+    super(leaf);
+  }
 
   getViewType(): string { return VIEW_TYPE; }
   getDisplayText(): string { return "Devs dashboard"; }
@@ -60,6 +80,29 @@ class DevsView extends ItemView {
     const header = board.createDiv({ cls: "manager-today-header manager-devs-header" });
     header.createEl("h1", { text: "Devs" });
     const actions = header.createDiv({ cls: "manager-today-actions" });
+    const aliases = actions.createEl("button", {
+      cls: "manager-devs-aliases-toggle", text: "Aliases",
+      attr: { type: "button", "aria-pressed": String(this.showAliases()) }
+    });
+    aliases.onclick = async () => {
+      if (aliases.disabled) return;
+      aliases.disabled = true;
+      try {
+        const show = !this.showAliases();
+        await this.saveShowAliases(show);
+        aliases.setAttribute("aria-pressed", String(show));
+        this.renderList();
+      } catch {
+        new Notice("Could not save the Devs alias setting.");
+      } finally {
+        aliases.disabled = false;
+      }
+    };
+    this.undoButton = actions.createEl("button", {
+      text: "Undo", attr: { type: "button", "aria-label": "Undo last Devs edit" }
+    });
+    this.undoButton.disabled = true;
+    this.undoButton.onclick = () => void this.undoLastEdit();
     this.add = actions.createEl("button", { cls: "manager-devs-add", attr: { type: "button" } });
     setIcon(this.add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     this.add.createSpan({ text: "New note" });
@@ -73,11 +116,22 @@ class DevsView extends ItemView {
     setIcon(searchField.createSpan({ cls: "manager-devs-search-icon", attr: { "aria-hidden": "true" } }), "search");
     this.search = searchField.createEl("input", {
       cls: "manager-devs-search", type: "search", placeholder: "Search Devs notes…",
-      attr: { "aria-label": "Search Devs notes" }
+      attr: { "aria-label": "Search Devs notes", "aria-description": "Separate alternative keywords with a comma." }
     });
-    this.search.oninput = () => {
+    const updateSearch = () => {
       this.visibleLimit = PAGE_SIZE;
+      this.collapsedFilterBranches.clear();
       this.renderList();
+    };
+    this.search.oninput = updateSearch;
+    this.clearSearchButton = searchField.createEl("button", {
+      cls: "manager-devs-search-clear", attr: { type: "button", "aria-label": "Clear search" }
+    });
+    setIcon(this.clearSearchButton, "x");
+    this.clearSearchButton.onclick = () => {
+      this.search.value = "";
+      updateSearch();
+      this.search.focus();
     };
     this.categorySelect = toolbar.createEl("select", { cls: "manager-devs-category-select", attr: { "aria-label": "Filter by category" } });
     this.categorySelect.onchange = () => this.selectCategory(this.categorySelect.value);
@@ -100,7 +154,7 @@ class DevsView extends ItemView {
         this.renderList();
       };
     }
-    const results = browser.createEl("section", { cls: "manager-devs-results", attr: { "aria-label": "Notes" } });
+    const results = browser.createDiv({ cls: "manager-devs-results" });
     this.results = results.createDiv({ cls: "manager-today-section-header manager-devs-results-title", attr: { "aria-live": "polite" } });
     this.list = results.createDiv({ cls: "manager-devs-list" });
     const resizeObserver = new ResizeObserver(() => this.redrawRelatedLines?.());
@@ -179,18 +233,21 @@ class DevsView extends ItemView {
       visit(root);
     }
     this.add.disabled = !(root instanceof TFolder);
+    if (this.linkSource && !this.notes.includes(this.linkSource)) this.linkSource = undefined;
     this.renderList();
   }
 
   private selectCategory(key: string): void {
     this.category = key;
     this.visibleLimit = PAGE_SIZE;
+    this.collapsedFilterBranches.clear();
     this.renderList();
   }
 
   private renderList(): void {
     this.clearDrag();
-    const query = this.search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    this.clearSearchButton.hidden = !this.search.value;
+    const matchesSearch = devSearchMatcher(this.search.value);
     const notes: DashboardNote[] = this.notes.map(file => {
       const cache = this.app.metadataCache.getFileCache(file);
       const props = cache?.frontmatter ?? {};
@@ -201,7 +258,8 @@ class DevsView extends ItemView {
         file, categories, searchable,
         categoryValues: metadataValues(props.category),
         aliases: metadataValues(props.aliases),
-        related: metadataValues(props.related)
+        related: metadataValues(props.related),
+        parentPath: this.resolveParent(props.parent, file)?.path
       };
     }).sort((a, b) => b.file.stat.mtime - a.file.stat.mtime
       || a.file.basename.localeCompare(b.file.basename) || a.file.path.localeCompare(b.file.path));
@@ -227,13 +285,13 @@ class DevsView extends ItemView {
     });
     this.groups = ordered.map(([, group]) => group);
     this.renderCategories(notes.length, ordered);
+    if (this.sort === "title") {
+      notes.sort((a, b) => noteTitleOrder.compare(a.file.basename, b.file.basename) || a.file.path.localeCompare(b.file.path));
+    }
     const matches = notes.filter(note =>
       (!this.category || note.categories.has(this.category))
-      && query.every(term => note.searchable.includes(term)));
-    if (this.sort === "title") {
-      matches.sort((a, b) => noteTitleOrder.compare(a.file.basename, b.file.basename) || a.file.path.localeCompare(b.file.path));
-    }
-    this.renderResults(matches);
+      && matchesSearch(note.searchable));
+    this.renderResults(treeRows(notes, matches), matches.length);
   }
 
   private renderCategories(total: number, ordered: [string, CategoryGroup][]): void {
@@ -261,11 +319,11 @@ class DevsView extends ItemView {
     this.categorySelect.value = this.category;
   }
 
-  private renderResults(notes: DashboardNote[]): void {
+  private renderResults(notes: TreeRow<DashboardNote>[], matchCount: number): void {
     this.redrawRelatedLines = undefined;
     this.results.empty();
     this.results.createEl("h2", { cls: "manager-dashboard-heading", text: this.selectedCategoryLabel || "All notes" });
-    this.results.createSpan({ cls: "manager-devs-muted", text: `${notes.length} ${notes.length === 1 ? "note" : "notes"}` });
+    this.results.createSpan({ cls: "manager-devs-muted", text: `${matchCount} ${matchCount === 1 ? "note" : "notes"}` });
     this.list.empty();
     if (!notes.length) {
       const empty = this.list.createDiv({ cls: "manager-devs-empty" });
@@ -286,13 +344,47 @@ class DevsView extends ItemView {
     const body = this.list.createDiv({ cls: "manager-devs-list-body" });
     const rows = body.createEl("ul", { cls: "manager-devs-rows" });
     const lineRows = new Map<string, RelatedLineRow>();
+    const collapsed = this.category || this.search.value.trim() ? this.collapsedFilterBranches : this.collapsedBranches;
+    const visible = visibleTreeRows(notes, collapsed);
     const nameCounts = new Map<string, number>();
-    for (const { file } of notes) nameCounts.set(file.basename, (nameCounts.get(file.basename) ?? 0) + 1);
-    for (const note of notes.slice(0, this.visibleLimit)) {
+    for (const { note: { file } } of notes) nameCounts.set(file.basename, (nameCounts.get(file.basename) ?? 0) + 1);
+    const page = visible.slice(0, this.visibleLimit);
+    for (const [index, { note, depth, hasChildren }] of page.entries()) {
       const item = rows.createEl("li");
+      if (hasChildren) {
+        const path = note.file.path;
+        const expanded = !collapsed.has(path);
+        const toggle = item.createEl("button", {
+          cls: "manager-devs-tree-toggle", attr: {
+            type: "button", "aria-expanded": String(expanded), "data-devs-branch": path,
+            "aria-label": `${expanded ? "Collapse" : "Expand"} ${note.file.basename}`
+          }
+        });
+        setIcon(toggle, expanded ? "chevron-down" : "chevron-right");
+        if ((page[index + 1]?.depth ?? -1) > depth) {
+          item.createSpan({ cls: "manager-devs-tree-guide-extension", attr: { "aria-hidden": "true" } });
+        }
+        toggle.onclick = () => {
+          if (expanded) collapsed.add(path);
+          else collapsed.delete(path);
+          const hadFocus = toggle.ownerDocument.activeElement === toggle;
+          this.renderResults(notes, matchCount);
+          if (hadFocus) {
+            this.list.querySelector<HTMLButtonElement>(`[data-devs-branch="${CSS.escape(path)}"]`)?.focus({ preventScroll: true });
+          }
+        };
+      }
       const row = item.createEl("button", {
         cls: "manager-devs-note", attr: { type: "button", "aria-haspopup": "menu", "aria-keyshortcuts": "Shift+F10" }
       });
+      if (depth) {
+        item.style.setProperty("--devs-note-depth", String(depth));
+        const continuingDepth = Math.min(depth, page[index + 1]?.depth ?? 0);
+        item.style.setProperty("--devs-continuing-guides", String(continuingDepth));
+        item.classList.add("is-devs-child");
+        const parentName = note.parentPath?.split("/").pop()?.replace(/\.md$/i, "");
+        if (parentName) row.setAttribute("aria-description", `Child of ${parentName}`);
+      }
       row.draggable = true;
       row.ondragstart = event => {
         if (!event.dataTransfer) return;
@@ -303,7 +395,7 @@ class DevsView extends ItemView {
       };
       row.ondragend = () => this.clearDrag();
       this.registerNoteDrop(item, dragged => dragged.file !== note.file,
-        dragged => this.linkNote(dragged.file, note.file), "Could not link the notes.");
+        dragged => this.reparentNote(dragged.file, note.file), "Could not set the parent.");
       setIcon(row.createSpan({ cls: "manager-devs-note-icon", attr: { "aria-hidden": "true" } }), "file-text");
       const identity = row.createSpan({ cls: "manager-devs-note-identity" });
       const heading = identity.createSpan({ cls: "manager-devs-note-heading" });
@@ -316,32 +408,149 @@ class DevsView extends ItemView {
       if ((nameCounts.get(note.file.basename) ?? 0) > 1) {
         heading.createSpan({ cls: "manager-devs-muted", text: noteFolders(note.file).join("/") || "Devs" });
       }
-      if (note.aliases.length) {
+      if (this.showAliases() && note.aliases.length) {
         identity.createSpan({ cls: "manager-devs-muted", text: note.aliases.map(alias => alias.trim()).join(" · ") });
       }
       this.bindNoteActions(row, note);
       const relatedPaths = new Set<string>();
       for (const entry of note.related) {
-        const related = this.resolveRelated(entry, note.file.path);
+        const related = this.resolveNoteLink(entry, note.file.path);
         if (related) relatedPaths.add(related.path);
       }
-      lineRows.set(note.file.path, { item, button: row, title: note.file.basename, relatedPaths });
+      lineRows.set(note.file.path, { item, button: row, relatedPaths, parentPath: note.parentPath });
+      const link = item.createEl("button", { cls: "manager-devs-relate", attr: {
+        type: "button", "aria-label": `Relate ${note.file.basename}`,
+        "aria-pressed": String(this.linkSource === note.file)
+      } });
+      setIcon(link, "link");
+      link.onclick = () => void this.selectLinkNote(note.file, link);
     }
-    this.redrawRelatedLines = attachRelatedLines(body, lineRows, this.pinnedRelatedPath, path => {
-      this.pinnedRelatedPath = path;
-    });
-    if (notes.length > this.visibleLimit) {
+    this.redrawRelatedLines = attachRelatedLines(body, lineRows);
+    if (visible.length > this.visibleLimit) {
       const more = this.list.createEl("button", {
-        cls: "manager-devs-more", text: `Show ${Math.min(PAGE_SIZE, notes.length - this.visibleLimit)} more notes`,
+        cls: "manager-devs-more", text: `Show ${Math.min(PAGE_SIZE, visible.length - this.visibleLimit)} more notes`,
         attr: { type: "button" }
       });
       more.onclick = () => {
         const firstNew = this.visibleLimit;
         this.visibleLimit += PAGE_SIZE;
-        this.renderResults(notes);
+        this.renderResults(notes, matchCount);
         this.list.querySelectorAll<HTMLButtonElement>(".manager-devs-note")[firstNew]?.focus();
       };
     }
+  }
+
+  private clearLinkSelection(): void {
+    this.list.querySelector('.manager-devs-relate[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+    this.linkSource = undefined;
+  }
+
+  private async selectLinkNote(file: TFile, button: HTMLButtonElement): Promise<void> {
+    if (this.linking) return;
+    if (this.linkSource === file) {
+      this.clearLinkSelection();
+      return;
+    }
+    if (!this.linkSource) {
+      this.linkSource = file;
+      button.setAttribute("aria-pressed", "true");
+      return;
+    }
+    this.linking = true;
+    try {
+      await this.linkNotes(this.linkSource, file);
+      this.clearLinkSelection();
+    } catch (cause) {
+      new Notice(cause instanceof Error ? cause.message : "Could not link the notes.");
+    } finally {
+      this.linking = false;
+    }
+  }
+
+  private queueEdit(operation: () => Promise<void>): Promise<void> {
+    this.pendingEdits++;
+    this.undoButton.disabled = true;
+    const update = this.editQueue.then(operation);
+    this.editQueue = update.catch(() => {});
+    return update.finally(() => {
+      this.pendingEdits--;
+      this.undoButton.disabled = this.pendingEdits > 0 || !this.lastEdit.length;
+    });
+  }
+
+  private recordEdit(operation: (changes: NoteEdit[]) => Promise<void>): Promise<void> {
+    return this.queueEdit(async () => {
+      const changes: NoteEdit[] = [];
+      try {
+        await operation(changes);
+      } finally {
+        if (changes.length) this.lastEdit = changes;
+      }
+    });
+  }
+
+  private async updateProperty(
+    file: TFile, key: DevsProperty, changes: NoteEdit[], update: (properties: Record<string, unknown>) => void
+  ): Promise<void> {
+    if (!this.notes.includes(file)) throw new Error("This note is no longer in the Devs folder.");
+    let change: NoteEdit | undefined;
+    await this.app.fileManager.processFrontMatter(file, properties => {
+      const before = propertySnapshot(properties, key);
+      update(properties);
+      const after = propertySnapshot(properties, key);
+      if (!sameProperty(before, after)) change = { file, key, before, after };
+    });
+    if (change) changes.push(change);
+  }
+
+  private async undoLastEdit(): Promise<void> {
+    if (this.undoButton.disabled) return;
+    await this.queueEdit(async () => {
+      const remaining: NoteEdit[] = [];
+      for (const change of this.lastEdit) {
+        const { file, key, before, after } = change;
+        try {
+          if (!this.notes.includes(file)) throw new Error("This note is no longer in the Devs folder.");
+          const previousParent = key === "parent" ? this.resolveParent(before.value, file) : null;
+          if (previousParent) await this.validateParent(file, previousParent);
+          await this.app.fileManager.processFrontMatter(file, properties => {
+            restoreProperty(properties, key, before, after);
+          });
+        } catch (cause) {
+          remaining.push(change);
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          new Notice(`Could not undo the edit to ${file.basename}. ${reason}`);
+        }
+      }
+      this.lastEdit = remaining;
+    });
+  }
+
+  private resolveParent(value: unknown, file: TFile): TFile | null {
+    for (const entry of metadataValues(value)) {
+      const parent = this.resolveNoteLink(entry, file.path);
+      if (parent?.extension === "md" && inDevs(parent.path)) return parent;
+    }
+    return null;
+  }
+
+  private async reparentNote(child: TFile, parent: TFile): Promise<void> {
+    await this.recordEdit(async changes => {
+      if (!this.notes.includes(child) || !this.notes.includes(parent)) {
+        throw new Error("Both notes must still be in the Devs folder.");
+      }
+      await this.validateParent(child, parent);
+      const link = this.app.fileManager.generateMarkdownLink(parent, child.path);
+      await this.updateProperty(child, "parent", changes, properties => setNoteParent(properties, link));
+    });
+  }
+
+  private validateParent(child: TFile, parent: TFile): Promise<void> {
+    return checkParentChain(child, parent, async file => {
+      const info = getFrontMatterInfo(await this.app.vault.read(file));
+      const properties = info.exists ? parseYaml(info.frontmatter) : undefined;
+      return this.resolveParent(properties?.parent, file);
+    });
   }
 
   private bindNoteActions(row: HTMLButtonElement, note: DashboardNote): void {
@@ -428,23 +637,35 @@ class DevsView extends ItemView {
   }
 
   private async addCategory(file: TFile, target: string): Promise<void> {
-    if (!inDevs(file.path)) throw new Error("This note is no longer in the Devs folder.");
-    await this.app.fileManager.processFrontMatter(file, properties => {
+    await this.recordEdit(changes => this.updateProperty(file, "category", changes, properties => {
       addNoteCategory(properties, noteFolders(file), target);
+    }));
+  }
+
+  private async linkNotes(dragged: TFile, destination: TFile): Promise<void> {
+    await this.recordEdit(async changes => {
+      if (!this.notes.includes(dragged) || !this.notes.includes(destination)) {
+        throw new Error("Both notes must still be in the Devs folder.");
+      }
+      const updates = [[dragged, destination], [destination, dragged]] as const;
+      const links = updates.map(([file, related]) => {
+        metadataEntries(this.app.metadataCache.getFileCache(file)?.frontmatter?.related, "related");
+        return this.app.fileManager.generateMarkdownLink(related, file.path);
+      });
+      const results = await Promise.allSettled(updates.map(([file, related], index) =>
+        this.updateProperty(file, "related", changes, properties => {
+          addRelatedNote(properties, links[index], entry => this.resolveNoteLink(entry, file.path) === related);
+        })));
+      const failed = results.flatMap((result, index) => {
+        if (result.status === "fulfilled") return [];
+        const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+        return [`${updates[index][0].basename} (${reason})`];
+      });
+      if (failed.length) throw new Error(`Could not update ${failed.join(", ")}. Select the second note again to retry.`);
     });
   }
 
-  private async linkNote(dragged: TFile, destination: TFile): Promise<void> {
-    if (!this.notes.includes(dragged) || !this.notes.includes(destination)) {
-      throw new Error("Both notes must still be in the Devs folder.");
-    }
-    const link = this.app.fileManager.generateMarkdownLink(dragged, destination.path);
-    await this.app.fileManager.processFrontMatter(destination, properties => {
-      addRelatedNote(properties, link, entry => this.resolveRelated(entry, destination.path) === dragged);
-    });
-  }
-
-  private resolveRelated(entry: string, sourcePath: string): TFile | null {
+  private resolveNoteLink(entry: string, sourcePath: string): TFile | null {
     const target = extractLinkPath(entry);
     if (!target || /^(?:[\w+.-]+:|\/\/)/.test(target)) return null;
     const path = getLinkpath(target.replace(/^<(.+)>$/, "$1"));
@@ -460,10 +681,9 @@ class DevsView extends ItemView {
   }
 
   private async updateCategory(file: TFile, source: string, target: string): Promise<void> {
-    if (!inDevs(file.path)) throw new Error("This note is no longer in the Devs folder.");
-    await this.app.fileManager.processFrontMatter(file, properties => {
+    await this.recordEdit(changes => this.updateProperty(file, "category", changes, properties => {
       moveNoteCategory(properties, noteFolders(file), source, target);
-    });
+    }));
   }
 
   private openMoveNote(note: DashboardNote): void {
@@ -527,8 +747,8 @@ class DevsView extends ItemView {
   }
 }
 
-export function registerDevsView(plugin: Plugin): void {
-  plugin.registerView(VIEW_TYPE, leaf => new DevsView(leaf));
+export function registerDevsView(plugin: Plugin, showAliases: () => boolean, saveShowAliases: (show: boolean) => Promise<void>): void {
+  plugin.registerView(VIEW_TYPE, leaf => new DevsView(leaf, showAliases, saveShowAliases));
   const openDashboard = async () => {
     const workspace = plugin.app.workspace;
     const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];

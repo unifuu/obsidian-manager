@@ -34,6 +34,20 @@ function literal(text: string): string {
   return text.replace(/[\r\n]+/g, " ").replace(/[\\`*_{}\[\]<>|#!]/g, "\\$&");
 }
 
+function loggedDetail(text: string): string {
+  return text
+    .replace(/<br\s*\/?>/gi, match => `&lt;${match.slice(1, -1)}&gt;`)
+    .replace(/\r\n?|\n/g, "<br>")
+    .replace(/<!--/g, "&lt;<!--");
+}
+
+function restoreLoggedLineBreaks(text: string): string {
+  const literalBreak = "\u0000manager-literal-break\u0000";
+  return text.replace(/&lt;br\s*\/?\s*&gt;/gi, literalBreak)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replaceAll(literalBreak, "<br>");
+}
+
 export function timelineContent(source: string): string {
   const start = source.indexOf(open);
   const end = source.indexOf(close, start + open.length);
@@ -66,8 +80,9 @@ export function updateTimelineMarkdown(source: string, activity: NoteActivity[],
     const id = activityMarker(item);
     const isTask = item.kind === "Checked" || item.kind === "Reopened";
     const target = literal(item.path.replace(/\.md$/i, ""));
-    const description = (isTask || item.kind === "Logged") && item.detail ? item.detail.replace(/[\r\n]/g, " ").replace(/<!--/g, "&lt;!--")
-      : item.detail ? target + " · " + literal(item.detail) : target;
+    const description = item.kind === "Logged" && item.detail ? loggedDetail(item.detail)
+      : isTask && item.detail ? item.detail.replace(/[\r\n]/g, " ").replace(/<!--/g, "&lt;<!--")
+        : item.detail ? target + " · " + literal(item.detail) : target;
     if (!body.includes(id)) append("- " + clock(item.time) + " · " + (item.kind === "Logged" && !item.path ? "" : item.kind + " · ") + description + relatedSuffix(item.relatedNotes) + " " + id);
   }
   const oldCalendar = range(body);
@@ -131,13 +146,14 @@ export function parseTimelineRows(body: string, day: string): NoteActivity[] {
     const text = row[3].replace(/\s*<!-- activity:.*? -->\s*$/, "");
     const { title: visible, relatedNotes } = schedule ? { title: text } : splitRelatedLinks(text);
     const label = marker?.[2] === "Logged" && !marker[3] ? null : visible.match(/^(Created|Updated|Renamed|Checked|Completed|Reopened|Logged)\s*·\s*(.*)$/);
+    const kind = label ? (label[1] === "Completed" ? "Checked" : label[1] as NoteActivity["kind"]) : "Logged";
     let path = "", originalDetail: string | undefined;
     try { if (marker) { path = decodeURIComponent(marker[3]); if (marker[4]) originalDetail = decodeURIComponent(marker[4]); } } catch { /* Invalid marker is treated as a manual row. */ }
     const time = new Date(day + "T" + (row[1] === "All day" ? "00:00" : row[1]) + ":00").getTime();
     if (!Number.isFinite(time)) continue;
-    const display = label?.[2] ?? visible;
+    const display = kind === "Logged" ? restoreLoggedLineBreaks(label?.[2] ?? visible) : label?.[2] ?? visible;
     const endTime = row[2] ? new Date(day + "T" + row[2] + ":00").getTime() : undefined;
-    result.push({ time, ...(endTime !== undefined && Number.isFinite(endTime) ? { endTime } : {}), path, kind: label ? (label[1] === "Completed" ? "Checked" : label[1] as NoteActivity["kind"]) : "Logged",
+    result.push({ time, ...(endTime !== undefined && Number.isFinite(endTime) ? { endTime } : {}), path, kind,
       detail: display, display: row[2] ? display + " · " + row[1] + " to " + row[2] : display,
       ...(relatedNotes ? { relatedNotes } : {}), originalDetail, sourceRow: schedule || row[1] === "All day" ? undefined : line, allDay: row[1] === "All day", label: label?.[1] === "Completed" ? "Checked" : label?.[1] ?? "" });
   }
@@ -147,7 +163,7 @@ export function parseTimelineRows(body: string, day: string): NoteActivity[] {
 /** Replace exactly one unchanged row, retaining its activity identity and surrounding Markdown. */
 export function editTimelineRow(body: string, item: NoteActivity, title: string, timing: { time: number }, relatedNotes = item.relatedNotes): string {
   title = title.trim();
-  if (!title || !item.sourceRow || /[\r\n]/.test(title)) throw new Error("Enter a single-line activity title.");
+  if (!title || !item.sourceRow || (item.kind !== "Logged" && /[\r\n]/.test(title))) throw new Error("Enter an activity title.");
   const lines = body.split(/(\r?\n)/);
   const matches = lines.map((line, index) => line === item.sourceRow ? index : -1).filter(index => index >= 0);
   if (matches.length !== 1) throw new Error("Entry changed or is ambiguous. Refresh and try again.");
@@ -155,7 +171,8 @@ export function editTimelineRow(body: string, item: NoteActivity, title: string,
   const prefix = original.match(/^\s*[-*+]\s+/)?.[0] ?? "- ";
   const marker = original.match(/\s*<!-- activity:.*? -->\s*$/)?.[0] ?? "";
   const label = item.label ? item.label + " · " : "";
-  lines[matches[0]] = prefix + clock(timing.time) + " · " + label + title.replace(/<!--/g, "&lt;!--") + relatedSuffix(relatedNotes) + marker;
+  const description = item.kind === "Logged" ? loggedDetail(title) : title.replace(/<!--/g, "&lt;<!--");
+  lines[matches[0]] = prefix + clock(timing.time) + " · " + label + description + relatedSuffix(relatedNotes) + marker;
   return lines.join("");
 }
 

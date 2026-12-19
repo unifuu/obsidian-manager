@@ -2,6 +2,27 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.26
+
+- Prefilled the timeline edit field with the entry text and removed the separate Link note control from the editor.
+- Expanded the Daily Log composer to at least three lines and preserved multiline Log entries as line breaks in Timeline.
+- Removed the Timeline folder-color and folder-emoji settings. Timeline links no longer receive folder-based emoji, while note-level colors remain supported.
+- Removed the Trackers panel from the Today dashboard. Tracker content remains in daily notes and historical Review.
+- Fixed book progress to match checklist states and the displayed chapter title by chapter number, including checklists with skipped numbers.
+- Rendered inline Markdown in the current book chapter label and recognized chapter checklist headings with leading or trailing emoji.
+- Added a status-only reset action for movie notes in the progress tracker.
+- Removed expense logging from the Daily Planner. Saving a plan only adds the selected media tasks.
+- Matched Timeline start times to their dots, including the neutral color for entries without a configured color.
+- Added a Devs note tree using the parent property. Drag a note to set its parent, or click two notes’ link buttons to relate them in both directions.
+- Removed the Notes tooltip from the Devs results.
+- Added an Undo button for the last parent, category, or related-link edit made in Devs.
+- Added collapsible branches and vertical indent guides to the Devs note tree.
+- Hid redundant related connectors between parents and their children and extended the tree guides beneath parent aliases.
+- Added a clear-search button and comma-separated alternatives to Devs search.
+- Added a saved Aliases toggle to the Devs dashboard header.
+- Added template-based creation when opening an unresolved note link from a Devs note.
+- Added unique timestamp filenames for organized root images and moved unmatched images into Assets.
+
 ## 0.1.25
 
 - Matched the Devs dashboard to the Daily dashboard with uniform category icons, a compact note list, and direct note opening.
@@ -12,6 +33,16 @@ All notable changes to Obsidian Manager are documented in this file.
 - Added a link icon to pin the connectors for a Devs note while browsing the list.
 - Displayed aliases in Devs rows and added A–Z and Recent sorting.
 - Kept the standard pointer on Devs note rows until dragging starts.
+- Fixed Nintendo imports accepting impossible or loosely formatted last-played dates.
+- Added Nintendo JSON file selection and clearer recovery for unmatched games: create missing notes or link title variations directly to an existing note without a Nintendo-specific ID property.
+- Added searchable Nintendo note linking with cover thumbnails and remembered links in plugin settings.
+- Replaced colons with ` - ` in filenames created from game titles.
+- Added an **Include DLC** toggle to the Games page.
+- Moved cover status marks to the top-right and simplified states to small dots, using green for in-progress and purple for completed.
+- Replaced the Today dashboard's Trackers section with collapsed Gratitude and Confessions panels using heart and cross icons.
+- Matched the Confessions icon to the daily note's Christian cross and framed both collapsible sections like Tasks.
+- Reduced Gratitude and Confessions heading sizes and added collapsed/expanded markers.
+- Restored the Today dashboard's Trackers panel in place of Gratitude and Confessions.
 
 ## 0.1.24
 

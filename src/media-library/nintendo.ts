@@ -16,8 +16,15 @@ function valueHours(value: unknown): number | undefined {
 function valueDate(value: unknown): string | undefined {
   const text = valueText(value);
   if (!text) return undefined;
-  const parsed = new Date(text);
-  return Number.isFinite(parsed.getTime()) ? text.slice(0, 10) : undefined;
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(T.+)?$/);
+  if (!match) return undefined;
+  const [, year, month, day, timestamp] = match;
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+  if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() + 1 !== Number(month) || date.getUTCDate() !== Number(day)) return undefined;
+  if (timestamp && !Number.isFinite(new Date(text).getTime())) return undefined;
+  return text.slice(0, 10);
 }
 
 function aliases(value: unknown): string[] {
@@ -40,7 +47,9 @@ export function parseNintendoImport(source: string): PsnGame[] {
     if (!id || ids.has(id.toUpperCase())) throw new Error(`Nintendo game ${index + 1} has a duplicate or invalid ID.`);
     ids.add(id.toUpperCase());
     const playtime = valueHours(game?.playtime_hours ?? game?.hours);
-    const lastPlayed = valueDate(game?.last_played ?? game?.lastPlayed);
+    const rawLastPlayed = game?.last_played ?? game?.lastPlayed;
+    const lastPlayed = valueDate(rawLastPlayed);
+    if (valueText(rawLastPlayed) && !lastPlayed) throw new Error(`Nintendo game ${index + 1} needs a valid last_played date (YYYY-MM-DD or an ISO timestamp).`);
     if (playtime === undefined && lastPlayed === undefined) throw new Error(`Nintendo game ${index + 1} needs playtime_hours or last_played.`);
     return { id, title, aliases: aliases(game?.aliases), hours: playtime, lastPlayed };
   });

@@ -5,7 +5,6 @@ import { coverUrl, MediaFolderSetting, mediaNotes } from "../media-library/libra
 import { ScheduleDatesModal } from "./schedule-dates-modal";
 import { DAYS_PER_WEEK, scheduleDate, scheduleDayOffset, scheduleSpans, scheduleWeekStart, ScheduleItem, ScheduleLane, SchedulePeriod, ScheduleSpan, shiftScheduleDate, toScheduleItem } from "./schedule-model";
 import { SchedulePicker, SchedulePickerItem } from "./schedule-picker";
-import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { resolveNoteColor } from "../timeline/timeline-cover";
 
 const VIEW_TYPE = "manager-schedule";
@@ -34,8 +33,7 @@ class ScheduleView extends ItemView {
   private active = false;
 
   constructor(
-    leaf: WorkspaceLeaf, private getFolder: MediaFolderSetting, private getCoverField: () => string,
-    private getTimelineColors: () => TimelineColorOptions
+    leaf: WorkspaceLeaf, private getFolder: MediaFolderSetting, private getCoverField: () => string
   ) { super(leaf); }
 
   getViewType(): string { return VIEW_TYPE; }
@@ -225,8 +223,7 @@ class ScheduleView extends ItemView {
     bar.toggleClass("continues-after", span.continuesAfter);
     const file = this.app.vault.getAbstractFileByPath(item.path);
     if (file instanceof TFile) {
-      const { folder, rules } = this.getTimelineColors();
-      const color = resolveNoteColor(this.app, file, file.path, rules, folder);
+      const color = resolveNoteColor(this.app, file, file.path);
       if (color) {
         bar.addClass("has-note-color");
         bar.style.setProperty("--manager-schedule-note-color", color);
@@ -280,10 +277,9 @@ class ScheduleView extends ItemView {
 }
 
 export function registerScheduleView(
-  plugin: Plugin, getFolder: MediaFolderSetting, getCoverField: () => string,
-  getTimelineColors: () => TimelineColorOptions
+  plugin: Plugin, getFolder: MediaFolderSetting, getCoverField: () => string
 ): () => Promise<void> {
-  plugin.registerView(VIEW_TYPE, leaf => new ScheduleView(leaf, getFolder, getCoverField, getTimelineColors));
+  plugin.registerView(VIEW_TYPE, leaf => new ScheduleView(leaf, getFolder, getCoverField));
   const open = async (): Promise<void> => {
     const workspace = plugin.app.workspace;
     const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];

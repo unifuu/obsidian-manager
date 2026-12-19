@@ -2,7 +2,6 @@ import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline } from "../timeline/note-timeline";
-import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { AppleSchedule } from "../timeline/calendar-timeline";
 import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
 import { isDailyNote } from "./activity";
@@ -25,7 +24,7 @@ class TodayView extends ItemView {
   private tab: "Today" | "Stream" | "Review" = "Today";
   constructor(
     leaf: WorkspaceLeaf, private notes: NoteTimeline, private calendar: AppleSchedule,
-    private getCoverField: () => string, private getTimelineColors: () => TimelineColorOptions
+    private getCoverField: () => string
   ) { super(leaf); }
   getViewType(): string { return VIEW_TYPE; }
   getDisplayText(): string { return "Today"; }
@@ -94,7 +93,7 @@ class TodayView extends ItemView {
       renderTimelineStream(this.app, root, scope, selected, now, this.notes, this.getCoverField, amount => {
         this.streamDay = shiftStreamDay(selected, amount);
         void this.refresh();
-      }, this.getTimelineColors);
+      });
       return;
     }
     if (this.tab !== "Today") {
@@ -130,7 +129,7 @@ class TodayView extends ItemView {
     const canLog = isToday || day < localDay(now);
     let logInput: HTMLTextAreaElement | undefined;
     this.addCalendarActions = renderDailyTimeline(
-      this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField, this.getTimelineColors,
+      this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField,
       canLog ? () => logInput?.focus() : undefined
     );
     if (canLog) {
@@ -140,7 +139,7 @@ class TodayView extends ItemView {
       setIcon(logTitle.createSpan({ cls: "manager-dashboard-heading-icon" }), "notebook-pen");
       logTitle.createSpan({ text: "Log" });
       const captureBox = composer.createDiv({ cls: "manager-today-capture-box" });
-      const input = captureBox.createEl("textarea", { attr: { rows: "1", placeholder: "Write something…", "aria-label": "Log" } });
+      const input = captureBox.createEl("textarea", { attr: { rows: "3", placeholder: "Write something…", "aria-label": "Log" } });
       logInput = input;
       input.value = this.draft;
       input.oninput = () => { this.draft = input.value; };
@@ -371,36 +370,17 @@ class TodayView extends ItemView {
           if (path) { event.preventDefault(); event.stopPropagation(); void this.app.workspace.openLinkText(path, file.path, true); }
         };
       }
-      const trackerSections = found.filter(item => item.kind === "trackers");
-      const trackers = root.createEl("section", { cls: "manager-today-section manager-today-section-trackers" });
-      const trackerHeader = trackers.createDiv({ cls: "manager-today-section-header" });
-      const trackerTitle = trackerHeader.createEl("h2", { cls: "manager-dashboard-heading" });
-      sectionLink(trackerTitle, "Trackers", "activity", trackerSections[0]);
-      if (!trackerSections.length) trackers.createDiv({ cls: "manager-today-muted", text: "No trackers section in this note." });
-      for (const match of trackerSections) {
-        const panel = trackers.createDiv({ cls: "manager-today-panel" });
-        const body = panel.createDiv({ cls: "markdown-rendered" });
-        await MarkdownRenderer.render(this.app, match.body, body, file.path, scope);
-        if (generation !== this.generation) return;
-        body.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach(box => { box.disabled = true; });
-        body.onclick = event => {
-          const link = (event.target instanceof Element ? event.target : null)?.closest("a.internal-link");
-          const path = link?.getAttribute("data-href") ?? link?.getAttribute("href");
-          if (path) { event.preventDefault(); event.stopPropagation(); void this.app.workspace.openLinkText(path, file.path, true); }
-        };
-      }
     } catch { if (generation === this.generation) root.createEl("p", { text: "Could not read the selected note." }); }
     if (generation === this.generation) root.appendChild(timeline);
   }
 }
 
 export function registerTodayView(
-  plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string,
-  getTimelineColors: () => TimelineColorOptions
+  plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string
 ): void {
   const notes = new NoteTimeline(plugin, getTimelineFolder);
   const calendar = new AppleSchedule(plugin);
-  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField, getTimelineColors));
+  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField));
   const open = async () => {
     const existing = plugin.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     const leaf = existing ?? plugin.app.workspace.getLeaf(true);

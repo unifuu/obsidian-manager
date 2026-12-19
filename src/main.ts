@@ -28,11 +28,10 @@ import {
 import { ProgressTracker } from "./progress/progress";
 import { registerDailyTaskFormatting } from "./daily-notes/daily-tasks";
 import { registerDevsView } from "./devs-dashboard/devs-view";
+import { registerDevsLinkCreation } from "./devs-dashboard/dev-link-creation";
 import { registerJournalsView } from "./daily-notes/journals-view";
 import { registerTodayView } from "./daily-notes/today-view";
 import { DEFAULT_TIMELINE_FOLDER, normalizeTimelineFolder } from "./timeline/timeline-notes";
-import { FolderColorRule, normalizeColorFolder, normalizeFolderColorRules } from "./timeline/folder-colors";
-import { renderFolderColorSettings } from "./timeline/folder-color-settings";
 import { renderRuleSettingsList } from "./settings/rule-settings-list";
 import { RuleSettingsNavigation } from "./settings/rule-settings-navigation";
 import { LocalSettingsWriter } from "./settings/local-settings-writer";
@@ -89,8 +88,7 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLi
   folderMappings: FolderMapping[];
   embeddedImageFolderMappings: FolderMapping[];
   timelineFolder: string;
-  timelineFolderColors: FolderColorRule[];
-  timelineColorsFolder: string;
+  devsShowAliases: boolean;
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
   nounNoteTargetFolder: string;
@@ -103,8 +101,7 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   folderMappings: [],
   embeddedImageFolderMappings: [],
   timelineFolder: DEFAULT_TIMELINE_FOLDER,
-  timelineFolderColors: [],
-  timelineColorsFolder: "",
+  devsShowAliases: true,
   noteRelationMappings: [
   ],
   questionNoteTargetFolder: "",
@@ -124,12 +121,12 @@ export default class ObsidianEvePlugin extends Plugin {
     new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
     registerJournalsView(this);
-    registerDevsView(this);
-    const getTimelineColors = () => ({
-      folder: this.settings.timelineColorsFolder,
-      rules: this.settings.timelineFolderColors
+    registerDevsView(this, () => this.settings.devsShowAliases, async show => {
+      await this.settingsWriter.save({ devsShowAliases: show });
+      this.settings.devsShowAliases = show;
     });
-    registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder, getTimelineColors);
+    registerDevsLinkCreation(this);
+    registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder);
     registerNativeLinkRanking(this);
     registerNativeLinkThumbnails(this, () => this.settings.coverField);
     registerReuseNoteTabs(this);
@@ -182,7 +179,7 @@ export default class ObsidianEvePlugin extends Plugin {
       }
     });
     this.progressTracker.register(this);
-    const gameLibrarySync = new GameLibrarySync(this.app, () => this.settings);
+    const gameLibrarySync = new GameLibrarySync(this.app, () => this.settings, () => this.saveSettings(), () => this.settings.coverField);
     gameLibrarySync.register(this);
     const getMediaFolder: MediaFolderSetting = kind => ({
       game: this.settings.psnGameFolder,
@@ -190,7 +187,7 @@ export default class ObsidianEvePlugin extends Plugin {
       anime: this.settings.animeLibraryFolder,
       book: this.settings.bookLibraryFolder
     })[kind];
-    const openSchedule = registerScheduleView(this, getMediaFolder, () => this.settings.coverField, getTimelineColors);
+    const openSchedule = registerScheduleView(this, getMediaFolder, () => this.settings.coverField);
     registerGameLibraryView(this, {
       getFolder: getMediaFolder,
       openSchedule,
@@ -247,6 +244,9 @@ export default class ObsidianEvePlugin extends Plugin {
     const activityLegacy = await this.loadLegacyActivitySettings();
     const metadataLegacy = await this.loadLegacyMetadataSettings();
     const source = { ...(legacy ?? {}), ...(saved ?? {}) };
+    const settingsSource = { ...source } as Record<string, unknown>;
+    delete settingsSource.timelineFolderColors;
+    delete settingsSource.timelineColorsFolder;
     const activity = normalizeActivitySettings(source.activities ? source : activityLegacy);
     const hasMetadataSettings = Object.prototype.hasOwnProperty.call(source, "twitchClientId")
       || Object.prototype.hasOwnProperty.call(source, "tmdbApiKey");
@@ -260,13 +260,12 @@ export default class ObsidianEvePlugin extends Plugin {
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...organizerDefaults,
-      ...source,
+      ...settingsSource,
       textNormalizationRules,
       folderMappings: this.normalizeFolderMappings(source.folderMappings),
       embeddedImageFolderMappings: organizerDefaults.embeddedImageFolderMappings,
       timelineFolder: normalizeTimelineFolder(source.timelineFolder),
-      timelineFolderColors: normalizeFolderColorRules(source.timelineFolderColors),
-      timelineColorsFolder: typeof source.timelineColorsFolder === "string" ? normalizeColorFolder(source.timelineColorsFolder) : "",
+      devsShowAliases: typeof source.devsShowAliases === "boolean" ? source.devsShowAliases : DEFAULT_SETTINGS.devsShowAliases,
       noteRelationMappings: this.normalizeRelationMappings(
         Array.isArray(source.noteRelationMappings) ? source.noteRelationMappings : organizerDefaults.noteRelationMappings
       ),
@@ -283,7 +282,8 @@ export default class ObsidianEvePlugin extends Plugin {
     const needsActivityRemoval = Array.isArray(source.activities)
       && source.activities.some((activity) => activity?.property === "📚" || activity?.property === "🎮" || activity?.property === "📺" || activity?.property === "💻");
     const needsMetadataMigration = !hasMetadataSettings && metadataLegacy !== null;
-    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsQuestionTargetMigration) await this.saveSettings();
+    const needsTimelineColorRemoval = "timelineFolderColors" in source || "timelineColorsFolder" in source;
+    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsQuestionTargetMigration || needsTimelineColorRemoval) await this.saveSettings();
   }
 
   private async loadLegacyOrganizerSettings(): Promise<Partial<ObsidianEveSettings> | null> {
@@ -385,21 +385,12 @@ export default class ObsidianEvePlugin extends Plugin {
   }
 
   async saveSettings(): Promise<void> {
-    const { embeddedImageFolderMappings, timelineFolderColors, timelineColorsFolder, ...settings } = this.settings;
+    const settings = { ...this.settings } as Record<string, unknown>;
+    delete settings.embeddedImageFolderMappings;
+    delete settings.devsShowAliases;
+    settings.timelineFolderColors = undefined;
+    settings.timelineColorsFolder = undefined;
     await this.settingsWriter.save(settings);
-  }
-
-  async saveTimelineColorSettings(patch: Partial<Pick<ObsidianEveSettings, "timelineFolderColors" | "timelineColorsFolder">>): Promise<void> {
-    Object.assign(this.settings, patch);
-    const snapshot = patch.timelineFolderColors
-      ? { ...patch, timelineFolderColors: patch.timelineFolderColors.map(rule => ({ ...rule })) }
-      : patch;
-    try {
-      await this.settingsWriter.save(snapshot);
-    } catch (error) {
-      console.error("Obsidian Manager could not save timeline color settings:", error);
-      new Notice("Could not save timeline color settings.");
-    }
   }
 
   async saveEmbeddedImageFolderMappings(): Promise<void> {
@@ -443,7 +434,7 @@ export default class ObsidianEvePlugin extends Plugin {
       this.openActivityModal(file);
       return;
     }
-    if (!this.progressTracker.openActiveNote()) new Notice("This note does not support daily planning or progress tracking.");
+    if (!this.progressTracker.openActiveNote()) new Notice("This note does not support daily planning, progress tracking, or status reset.");
   }
 
   private openActivityModal(file: TFile): void {
@@ -599,13 +590,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .addText((text) => addVaultFolderSetting(this.app, text, this.plugin.settings.timelineFolder, DEFAULT_TIMELINE_FOLDER, async (value) => {
         this.plugin.settings.timelineFolder = normalizeTimelineFolder(value);
         await this.plugin.saveSettings();
-      }));
-    navigation.addPage(containerEl, "Folder colors", "Set Timeline colors and emoji for notes in specific folders.",
-      page => renderFolderColorSettings(page, this.app, {
-        rules: this.plugin.settings.timelineFolderColors,
-        getColorsFolder: () => this.plugin.settings.timelineColorsFolder,
-        saveColorsFolder: folder => this.plugin.saveTimelineColorSettings({ timelineColorsFolder: folder }),
-        saveRules: () => this.plugin.saveTimelineColorSettings({ timelineFolderColors: this.plugin.settings.timelineFolderColors })
       }));
   }
 

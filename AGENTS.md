@@ -10,7 +10,8 @@
 
 ## Documentation and versioning
 
-- For every meaningful fix, substantial behavior change, or new feature, update both `README.md` and `CHANGELOG.md` in the same task. Document the actual user-facing behavior in the README and add an English entry under the current version in the changelog.
+- For every meaningful fix, substantial behavior change, or new feature, update `docs/features.md` and `CHANGELOG.md` in the same task. Document the actual user-facing behavior in `docs/features.md` (development and source-structure details go in `docs/development.md`) and add an English entry under the current version in the changelog.
+- Keep `README.md` minimal. Feature details go in `docs/features.md`; when adding features, update the docs, not the README. Only change `README.md` for installation, purpose, or the top-level feature list.
 - Minor renames, cosmetic tweaks, and trivial logic changes do not require standalone documentation entries or version bumps unless they materially affect usage.
 - For the first meaningful implementation task after the previous changes have been committed and pushed, increment the patch version by `0.0.1` in `manifest.json`, `package.json`, and `package-lock.json`, and create a matching section in `CHANGELOG.md`.
 - For subsequent meaningful fixes or features before the next commit and push, keep the same pending version and append changelog entries to that version. Do not bump the version separately for each task.

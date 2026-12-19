@@ -1,7 +1,6 @@
 import { App, Component, setIcon } from "obsidian";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline } from "../timeline/note-timeline";
-import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { localDay } from "./today-model";
 
 /** Move by local calendar dates, including across month and DST boundaries. */
@@ -15,8 +14,7 @@ const DAYS_PER_BATCH = 7;
 
 export function renderTimelineStream(
   app: App, root: HTMLElement, scope: Component, latest: Date, today: Date,
-  notes: NoteTimeline, getCoverField: () => string, shift: (days: number) => void,
-  getTimelineColors?: () => TimelineColorOptions
+  notes: NoteTimeline, getCoverField: () => string, shift: (days: number) => void
 ): void {
   let earliest = shiftStreamDay(latest, 1 - DAYS_PER_BATCH);
   const todayKey = localDay(today);
@@ -50,7 +48,7 @@ export function renderTimelineStream(
     header.createSpan({ cls: "manager-today-muted", text: day.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) });
     // Stream uses the saved timeline for each date. Do not fetch Calendar or write
     // schedule snapshots simply because the comparison is opened or shifted.
-    renderDailyTimeline(app, column, scope, day, notes, null, getCoverField, getTimelineColors);
+    renderDailyTimeline(app, column, scope, day, notes, null, getCoverField);
     return column;
   };
   for (let offset = 0; offset < DAYS_PER_BATCH; offset++) {

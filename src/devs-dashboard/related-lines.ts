@@ -1,17 +1,14 @@
-import { setIcon } from "obsidian";
-
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export interface RelatedLineRow {
   item: HTMLLIElement;
   button: HTMLButtonElement;
-  title: string;
   relatedPaths: ReadonlySet<string>;
+  parentPath?: string;
 }
 
 export function attachRelatedLines(
-  container: HTMLElement, rows: ReadonlyMap<string, RelatedLineRow>, initialPin: string | undefined,
-  onPinChange: (path: string | undefined) => void
+  container: HTMLElement, rows: ReadonlyMap<string, RelatedLineRow>
 ): () => void {
   const document = container.ownerDocument;
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -21,19 +18,18 @@ export function attachRelatedLines(
 
   let hovered: string | undefined;
   let focused: string | undefined;
-  let pinned = initialPin;
   const links = new Map([...rows.keys()].map(path => [path, new Set<string>()]));
   for (const [path, row] of rows) {
     for (const target of row.relatedPaths) {
       const reverse = links.get(target);
-      if (!reverse || target === path) continue;
+      if (!reverse || target === path || row.parentPath === target || rows.get(target)?.parentPath === path) continue;
       links.get(path)?.add(target);
       reverse.add(path);
     }
   }
   const redraw = () => {
     svg.replaceChildren();
-    const activePath = pinned && links.get(pinned)?.size ? pinned : hovered ?? focused;
+    const activePath = hovered ?? focused;
     if (!activePath) return;
     const active = rows.get(activePath);
     if (!active) return;
@@ -58,21 +54,8 @@ export function attachRelatedLines(
     svg.appendChild(line);
   };
 
-  const pins = new Map<string, HTMLButtonElement>();
-  for (const [path, { item, title }] of rows) {
+  for (const [path, { item }] of rows) {
     if (!links.get(path)?.size) continue;
-    item.classList.add("has-related-pin");
-    const pin = item.createEl("button", { cls: "manager-devs-related-pin", attr: {
-      type: "button", "aria-label": `Pin connections for ${title}`, "aria-pressed": String(pinned === path)
-    } });
-    setIcon(pin, "link");
-    pins.set(path, pin);
-    pin.onclick = () => {
-      pinned = pinned === path ? undefined : path;
-      onPinChange(pinned);
-      for (const [key, control] of pins) control.setAttribute("aria-pressed", String(key === pinned));
-      redraw();
-    };
     item.addEventListener("pointerenter", event => {
       if (event.pointerType === "touch") return;
       hovered = path;

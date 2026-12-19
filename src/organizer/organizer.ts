@@ -1,9 +1,10 @@
 import { App, Notice, TFile, getFrontMatterInfo, normalizePath, parseYaml } from "obsidian";
 import { extractLinkPath, resolveNote } from "../shared/note-links";
 import { isDevelopmentNoteType, planRootNoteMoves } from "./organizer-notes";
-import { isRootLevelVaultPath, isVaultPathInFolder } from "./organizer-images";
+import { isRootLevelVaultPath, isVaultPathInFolder, timestampImageName } from "./organizer-images";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
+const DEFAULT_ASSETS_FOLDER = "☁️ Infras/Assets";
 const QUESTION_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Question.md";
 const LEGACY_TOPIC_NOTE_TEMPLATE_PATH = "☁️ Infras/Templates/💬 Topic.md";
 
@@ -32,19 +33,26 @@ function isImageFile(file: TFile | null): file is TFile {
 }
 
 export class Organizer {
+  private static readonly activeRuns = new WeakSet<App>();
+
   constructor(private app: App, private settings: OrganizerSettings) {}
 
   async organizeFiles(): Promise<void> {
-    const markdownFiles = this.app.vault.getMarkdownFiles();
-    const moves: string[] = [];
-    const errors: string[] = [];
-    await this.organizeRootNotes(markdownFiles, moves, errors);
-    await this.organizeEmbeddedImages(markdownFiles, moves, errors);
-    await this.organizeCoverImages(markdownFiles, moves, errors);
+    if (Organizer.activeRuns.has(this.app)) return;
+    Organizer.activeRuns.add(this.app);
+    try {
+      const markdownFiles = this.app.vault.getMarkdownFiles();
+      const moves: string[] = [];
+      const errors: string[] = [];
+      await this.organizeRootNotes(markdownFiles, moves, errors);
+      await this.organizeRootImages(markdownFiles, moves, errors);
 
-    const detail = moves.length ? `\n${moves.map((move) => `• ${move}`).join("\n")}` : "";
-    new Notice(`Obsidian Manager moved ${moves.length} file(s).${detail}`, 8000);
-    if (errors.length) console.error("Obsidian Manager organization errors:", errors);
+      const detail = moves.length ? `\n${moves.map((move) => `• ${move}`).join("\n")}` : "";
+      new Notice(`Obsidian Manager moved ${moves.length} file(s).${detail}`, 8000);
+      if (errors.length) console.error("Obsidian Manager organization errors:", errors);
+    } finally {
+      Organizer.activeRuns.delete(this.app);
+    }
   }
 
   private async organizeRootNotes(files: TFile[], moves: string[], errors: string[]): Promise<void> {
@@ -101,21 +109,36 @@ export class Organizer {
     }
   }
 
-  private async organizeEmbeddedImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
-    for (const mapping of this.settings.embeddedImageFolderMappings) {
-      if (!mapping.noteFolder.trim() || !mapping.targetFolder.trim()) continue;
-      const images = new Set<TFile>();
-      for (const note of files.filter((file) => isVaultPathInFolder(file.path, mapping.noteFolder))) {
-        for (const embed of this.app.metadataCache.getFileCache(note)?.embeds ?? []) {
-          const image = this.app.metadataCache.getFirstLinkpathDest(embed.link, note.path);
-          if (isImageFile(image) && isRootLevelVaultPath(image.path)) images.add(image);
-        }
-      }
-      for (const image of images) await this.moveFile(image, mapping.targetFolder, moves, errors);
+  private async organizeRootImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
+    const images = this.app.vault.getRoot().children.filter((file): file is TFile => file instanceof TFile && isImageFile(file));
+    if (!images.length) return;
+    const destinations = new Map<TFile, string>();
+    this.planEmbeddedImages(files, destinations);
+    this.planCoverImages(files, destinations);
+    const names = new Set(this.app.vault.getFiles().map(file => file.name.toLowerCase()));
+    for (const image of images) {
+      if (!isRootLevelVaultPath(image.path)) continue;
+      const timestamp = image.stat.ctime || image.stat.mtime || Date.now();
+      const name = timestampImageName(timestamp, image.extension);
+      await this.moveFile(image, destinations.get(image) ?? DEFAULT_ASSETS_FOLDER, moves, errors, name, names);
     }
   }
 
-  private async organizeCoverImages(files: TFile[], moves: string[], errors: string[]): Promise<void> {
+  private planEmbeddedImages(files: TFile[], destinations: Map<TFile, string>): void {
+    for (const mapping of this.settings.embeddedImageFolderMappings) {
+      if (!mapping.noteFolder.trim() || !mapping.targetFolder.trim()) continue;
+      for (const note of files.filter((file) => isVaultPathInFolder(file.path, mapping.noteFolder))) {
+        for (const embed of this.app.metadataCache.getFileCache(note)?.embeds ?? []) {
+          const image = this.app.metadataCache.getFirstLinkpathDest(embed.link, note.path);
+          if (isImageFile(image) && isRootLevelVaultPath(image.path) && !destinations.has(image)) {
+            destinations.set(image, mapping.targetFolder);
+          }
+        }
+      }
+    }
+  }
+
+  private planCoverImages(files: TFile[], destinations: Map<TFile, string>): void {
     for (const note of files) {
       const mapping = this.settings.folderMappings.find((item) =>
         !item.noteFolder || note.path.startsWith(`${item.noteFolder.replace(/\/$/, "")}/`));
@@ -124,18 +147,21 @@ export class Organizer {
       if (!coverPath || /^(https?:|data:)/i.test(coverPath)) continue;
       const cover = this.app.metadataCache.getFirstLinkpathDest(coverPath, note.path);
       if (!(cover instanceof TFile) || !isImageFile(cover)) continue;
-      if (!isRootLevelVaultPath(cover.path)) continue;
-      await this.moveFile(cover, mapping.targetFolder, moves, errors);
+      if (isRootLevelVaultPath(cover.path) && !destinations.has(cover)) destinations.set(cover, mapping.targetFolder);
     }
   }
 
-  private async moveFile(file: TFile, targetFolder: string, moves: string[], errors: string[]): Promise<void> {
+  private async moveFile(
+    file: TFile, targetFolder: string, moves: string[], errors: string[], name = file.name, reservedNames?: Set<string>
+  ): Promise<void> {
     try {
       await this.ensureFolder(targetFolder);
-      const targetPath = this.nonCollidingPath(targetFolder, file.name);
+      const originalName = file.name;
+      const targetPath = this.nonCollidingPath(targetFolder, name, reservedNames);
       if (targetPath === file.path) return;
       await this.app.fileManager.renameFile(file, targetPath);
-      moves.push(`${file.name} → ${targetPath}`);
+      reservedNames?.add(file.name.toLowerCase());
+      moves.push(`${originalName} → ${targetPath}`);
     } catch (error) {
       errors.push(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -149,13 +175,15 @@ export class Organizer {
     }
   }
 
-  private nonCollidingPath(folder: string, name: string): string {
+  private nonCollidingPath(folder: string, name: string, reservedNames?: ReadonlySet<string>): string {
     const extensionIndex = name.lastIndexOf(".");
     const base = extensionIndex === -1 ? name : name.slice(0, extensionIndex);
     const extension = extensionIndex === -1 ? "" : name.slice(extensionIndex);
-    let candidate = normalizePath(`${folder}/${name}`);
-    for (let index = 1; this.app.vault.getAbstractFileByPath(candidate); index++) {
-      candidate = normalizePath(`${folder}/${base}-${index}${extension}`);
+    let filename = name;
+    let candidate = normalizePath(`${folder}/${filename}`);
+    for (let index = 1; reservedNames?.has(filename.toLowerCase()) || this.app.vault.getAbstractFileByPath(candidate); index++) {
+      filename = `${base}-${index}${extension}`;
+      candidate = normalizePath(`${folder}/${filename}`);
     }
     return candidate;
   }

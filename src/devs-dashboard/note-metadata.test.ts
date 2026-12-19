@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { addNoteCategory, moveNoteCategory } from "./categories";
-import { addRelatedNote, metadataValues } from "./note-metadata";
+import { addRelatedNote, devSearchMatcher, metadataValues } from "./note-metadata";
 
 assert.deepEqual(metadataValues(["[[Networking]]", {}, "  ", "[HTTP](./HTTP.md)"]), ["[[Networking]]", "[HTTP](./HTTP.md)"]);
+const either = devSearchMatcher(" Scalability, , Reliability ");
+assert.equal(either("scalability section"), true);
+assert.equal(either("reliability checklist"), true);
+assert.equal(either("performance notes"), false);
+const both = devSearchMatcher("Scalability Reliability");
+assert.equal(both("reliability and scalability"), true);
+assert.equal(both("scalability section"), false);
+assert.equal(devSearchMatcher(" , ")("performance notes"), true);
 
 const note: Record<string, unknown> = {
   category: ["[[Topics/Networking|Networks]]", "[Storage](./Storage.md)", "networks"],

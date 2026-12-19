@@ -1,7 +1,6 @@
 import { App, TFile } from "obsidian";
 import { noteCoverUrl } from "../cover-preview/cover-thumbnail";
 import { wikiLinkContents } from "./related-note-matches";
-import { FolderColorRule, folderColorChoices } from "./folder-colors";
 
 export function linkedActivityNote(app: App, link: string, sourcePath: string): TFile | null {
   const target = link.split(/[|#]/, 1)[0].trim();
@@ -48,31 +47,25 @@ function colorChoice(value: string): string {
   return (link?.[1] ?? value).split("#")[0].trim();
 }
 
-function colorNoteCode(app: App, value: string, sourcePath: string, colorsFolder: string): string | null {
+function colorNoteCode(app: App, value: string, sourcePath: string): string | null {
   const choice = colorChoice(value);
   if (!choice) return null;
-  const filename = /\.md$/i.test(choice) ? choice : `${choice}.md`;
-  const inFolder = colorsFolder ? app.vault.getAbstractFileByPath(`${colorsFolder}/${filename}`) : null;
-  const note = inFolder instanceof TFile ? inFolder : app.metadataCache.getFirstLinkpathDest(choice, sourcePath);
+  const note = app.metadataCache.getFirstLinkpathDest(choice, sourcePath);
   return note instanceof TFile && note.extension === "md"
     ? validCssColor(app.metadataCache.getFileCache(note)?.frontmatter?.code)
     : null;
 }
 
-export function resolveNoteColor(app: App, note: TFile | null, sourcePath: string, folderColors: readonly FolderColorRule[], colorsFolder: string): string | null {
+export function resolveNoteColor(app: App, note: TFile | null, sourcePath: string): string | null {
   if (!note) return null;
   const raw = app.metadataCache.getFileCache(note)?.frontmatter?.color;
   const choices = Array.isArray(raw) ? raw : [raw];
   for (const choice of choices) if (typeof choice === "string") {
-    const code = colorNoteCode(app, choice, sourcePath, colorsFolder);
+    const code = colorNoteCode(app, choice, sourcePath);
     if (code) return code;
   }
   for (const choice of choices) {
     const color = validCssColor(choice);
-    if (color) return color;
-  }
-  for (const choice of folderColorChoices(note.path, folderColors)) {
-    const color = colorNoteCode(app, choice, sourcePath, colorsFolder) ?? validCssColor(choice);
     if (color) return color;
   }
   return null;
@@ -80,13 +73,12 @@ export function resolveNoteColor(app: App, note: TFile | null, sourcePath: strin
 
 /** Prefer the activity's primary note, then try attached notes in their saved order. */
 export function timelineNoteColor(
-  app: App, title: string, path: string, sourcePath: string, relatedNotes: readonly string[] = [],
-  folderColors: readonly FolderColorRule[] = [], colorsFolder = ""
+  app: App, title: string, path: string, sourcePath: string, relatedNotes: readonly string[] = []
 ): string | null {
-  const primaryColor = resolveNoteColor(app, activityNote(app, title, path, sourcePath), sourcePath, folderColors, colorsFolder);
+  const primaryColor = resolveNoteColor(app, activityNote(app, title, path, sourcePath), sourcePath);
   if (primaryColor) return primaryColor;
   for (const link of relatedNotes) {
-    const color = resolveNoteColor(app, linkedActivityNote(app, link, sourcePath), sourcePath, folderColors, colorsFolder);
+    const color = resolveNoteColor(app, linkedActivityNote(app, link, sourcePath), sourcePath);
     if (color) return color;
   }
   return null;

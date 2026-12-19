@@ -1,3 +1,9 @@
+export const DEVS_FOLDER = "💻 Devs";
+
+export function inDevs(path: string): boolean {
+  return path === DEVS_FOLDER || path.startsWith(DEVS_FOLDER + "/");
+}
+
 export function devNoteFileName(value: string): string {
   const title = value.trim().replace(/\.md$/i, "").trimEnd();
   if (!title || title.startsWith(".") || /[\\/:*?"<>|#^\[\]\u0000-\u001f]|\.$/.test(title)) {

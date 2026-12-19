@@ -1,4 +1,4 @@
-export type TodaySection = "tasks" | "trackers" | "confessions";
+export type TodaySection = "tasks" | "trackers" | "gratitude" | "confessions";
 
 export interface NoteSection {
   kind: TodaySection;
@@ -9,7 +9,7 @@ export interface NoteSection {
 }
 
 export const SECTION_TITLES: Record<TodaySection, string> = {
-  tasks: "📋 Tasks", trackers: "Trackers", confessions: "Confessions"
+  tasks: "📋 Tasks", trackers: "Trackers", gratitude: "💟 Gratitude", confessions: "✝️ Confessions"
 };
 
 export function localDay(now: Date): string {
@@ -36,7 +36,7 @@ export function findSections(source: string, bodyStart: number): NoteSection[] {
       const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)\s*$/);
       if (heading) {
         const label = heading[2].replace(/[^a-zA-Z ]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
-        const kind = /^(tasks?|task area)$/.test(label) ? "tasks" : /^trackers?$/.test(label) ? "trackers" : /^confessions?$/.test(label) ? "confessions" : undefined;
+        const kind = /^(tasks?|task area)$/.test(label) ? "tasks" : /^trackers?$/.test(label) ? "trackers" : /^gratitude$/.test(label) ? "gratitude" : /^confessions?$/.test(label) ? "confessions" : undefined;
         headings.push({ start: offset, end: offset + line.length, level: heading[1].length, title: heading[2].replace(/[ \t]+#+[ \t]*$/, "").trim(), kind });
       }
     }
