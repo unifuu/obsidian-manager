@@ -1,4 +1,4 @@
-import { ItemView, Modal, Notice, Plugin, setIcon, Setting, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { App, ItemView, Modal, Notice, Plugin, setIcon, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { addDashboardRibbonIcon, disableDashboardTooltips } from "../shared/dashboard-tooltips";
 import { extractLinkPath } from "../shared/note-links";
 
@@ -67,7 +67,6 @@ function noteFileName(value: string): string {
 
 class MindsetsView extends ItemView {
   private notes: TFile[] = [];
-  private availableFolders: string[] = [];
   private folders: string[] = [];
   private selectedFolder = "";
   private selectedTag = "";
@@ -84,8 +83,7 @@ class MindsetsView extends ItemView {
   private linking = false;
   constructor(
     leaf: WorkspaceLeaf,
-    private getManagedFolders: () => ManagedFolders,
-    private saveManagedFolders: (folders: string[]) => Promise<void>
+    private getManagedFolders: () => ManagedFolders
   ) { super(leaf); }
 
   getViewType(): string { return VIEW_TYPE; }
@@ -102,9 +100,6 @@ class MindsetsView extends ItemView {
     const refresh = actions.createEl("button", { attr: { type: "button", title: "Refresh Mindsets", "aria-label": "Refresh Mindsets" } });
     setIcon(refresh, "refresh-cw");
     refresh.onclick = () => this.reload();
-    const manage = actions.createEl("button", { attr: { type: "button", title: "Manage Mindsets folders", "aria-label": "Manage Mindsets folders" } });
-    setIcon(manage, "settings-2");
-    manage.onclick = () => this.openFolderSettings();
     const add = actions.createEl("button", { cls: "manager-mindsets-add", attr: { type: "button", "aria-label": "New note" } });
     setIcon(add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
     add.createEl("span", { cls: "manager-mindsets-add-label", text: "New note" });
@@ -170,7 +165,7 @@ class MindsetsView extends ItemView {
 
   async onClose(): Promise<void> { this.contentEl.empty(); }
 
-  private reload(): void {
+  reload(): void {
     const root = this.app.vault.getAbstractFileByPath(ROOT);
     const notes: TFile[] = [];
     const folders: string[] = [];
@@ -188,7 +183,6 @@ class MindsetsView extends ItemView {
       for (const child of root.children) if (child instanceof TFolder) visit(child);
     }
     const availableFolders = folders.sort((a, b) => a.localeCompare(b));
-    this.availableFolders = availableFolders;
     const managedFolders = this.getManagedFolders();
     this.folders = managedFolders === null
       ? availableFolders
@@ -368,53 +362,6 @@ class MindsetsView extends ItemView {
     if (failed.length) throw new Error(`Could not update ${failed.join(", ")}. Select the second note again to retry.`);
   }
 
-  private openFolderSettings(): void {
-    const modal = new Modal(this.app);
-    modal.modalEl.addClass("manager-mindsets-settings-modal");
-    modal.setTitle("Manage Mindsets folders");
-    modal.contentEl.createEl("p", {
-      cls: "setting-item-description",
-      text: "Choose which folders appear in the Mindsets dashboard and are available for new notes."
-    });
-    const available = [...this.availableFolders];
-    const configured = this.getManagedFolders();
-    const selected = new Set(configured === null ? available : configured.filter(folder => available.includes(folder)));
-    const list = modal.contentEl.createDiv({ cls: "manager-mindsets-folder-settings" });
-    if (!available.length) list.createEl("p", { text: "No folders found in 🍵 Mindsets." });
-    const updateToggles: Array<(value: boolean) => void> = [];
-    for (const folder of available) {
-      new Setting(list).setName(folder).addToggle(toggle => {
-        toggle.setValue(selected.has(folder)).onChange(value => {
-          if (value) selected.add(folder);
-          else selected.delete(folder);
-        });
-        updateToggles.push(value => toggle.setValue(value));
-      });
-    }
-    const actions = modal.contentEl.createDiv({ cls: "manager-mindsets-form-actions" });
-    actions.createEl("button", { text: "Select all", attr: { type: "button" } }).onclick = () => {
-      available.forEach(folder => selected.add(folder));
-      updateToggles.forEach(update => update(true));
-    };
-    actions.createEl("button", { text: "Clear all", attr: { type: "button" } }).onclick = () => {
-      selected.clear();
-      updateToggles.forEach(update => update(false));
-    };
-    const save = actions.createEl("button", { text: "Save", cls: "mod-cta", attr: { type: "button" } });
-    save.onclick = async () => {
-      save.disabled = true;
-      try {
-        await this.saveManagedFolders(available.filter(folder => selected.has(folder)));
-        modal.close();
-        this.reload();
-      } catch {
-        new Notice("Could not save Mindsets folder settings.");
-        save.disabled = false;
-      }
-    };
-    modal.open();
-  }
-
   private openNewNote(): void {
     const modal = new Modal(this.app);
     modal.setTitle("New Mindsets note");
@@ -458,10 +405,9 @@ class MindsetsView extends ItemView {
 
 export function registerMindsetsView(
   plugin: Plugin,
-  getManagedFolders: () => ManagedFolders,
-  saveManagedFolders: (folders: string[]) => Promise<void>
+  getManagedFolders: () => ManagedFolders
 ): () => Promise<void> {
-  plugin.registerView(VIEW_TYPE, leaf => new MindsetsView(leaf, getManagedFolders, saveManagedFolders));
+  plugin.registerView(VIEW_TYPE, leaf => new MindsetsView(leaf, getManagedFolders));
   const open = async (): Promise<void> => {
     const workspace = plugin.app.workspace;
     const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];
@@ -472,4 +418,10 @@ export function registerMindsetsView(
   addDashboardRibbonIcon(plugin, "heart", "Open mindsets dashboard", () => void open());
   plugin.addCommand({ id: "open-mindsets-dashboard", name: "Open Mindsets dashboard", icon: "heart", callback: open });
   return open;
+}
+
+export function refreshMindsetsViews(app: App): void {
+  for (const { view } of app.workspace.getLeavesOfType(VIEW_TYPE)) {
+    if (view instanceof MindsetsView) view.reload();
+  }
 }

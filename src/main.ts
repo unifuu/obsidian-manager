@@ -35,7 +35,7 @@ import { registerTodayView } from "./daily-notes/today-view";
 import { DashboardIconsModal, DEFAULT_DASHBOARD_SHORTCUTS, normalizeDashboardShortcuts, type DashboardShortcut } from "./daily-notes/dashboard-icons";
 import { DEFAULT_INFRAS_FOLDER, registerInfrasView } from "./infras-dashboard/infras-view";
 import { registerMediaNotesDashboard } from "./media-dashboards/media-notes-view";
-import { registerMindsetsView } from "./mindsets-dashboard/mindsets-view";
+import { refreshMindsetsViews, registerMindsetsView } from "./mindsets-dashboard/mindsets-view";
 import { DEFAULT_TIMELINE_FOLDER, normalizeTimelineFolder } from "./timeline/timeline-notes";
 import { FolderColorRule, normalizeColorFolder, normalizeFolderColorRules } from "./timeline/folder-colors";
 import { renderFolderColorSettings } from "./timeline/folder-color-settings";
@@ -52,7 +52,8 @@ import {
 } from "./text-normalization/text-normalization";
 import { registerGameLibraryView } from "./media-library/library-view";
 import type { MediaFolderSetting } from "./media-library/library-notes";
-import { registerScheduleView } from "./schedule/schedule-view";
+import { DEFAULT_SCHEDULE_ARTWORK_ROLL_SPEED, SCHEDULE_ARTWORK_ROLL_SPEED_MIN, SCHEDULE_ARTWORK_ROLL_SPEED_MAX, SCHEDULE_ARTWORK_ROLL_SPEED_STEP, normalizeScheduleArtworkRollSpeed, registerScheduleView, type ScheduleArtworkSpeedSetting } from "./schedule/schedule-view";
+import { addDashboardRibbonIcon, disableManagerTooltips } from "./shared/dashboard-tooltips";
 import { DEFAULT_GAME_LIBRARY_SETTINGS, GameLibrarySettings, GameLibrarySync, normalizeGameLibrarySettings, renderGameLibraryCredentialSettings, renderGameLibrarySettings, renderMediaLibraryFolderSettings } from "./media-library/sync";
 import { Organizer } from "./organizer/organizer";
 import { registerNativeLinkRanking } from "./cover-preview/native-link-ranking";
@@ -102,6 +103,7 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLi
   infrasFolder: string;
   infrasPins: string[];
   dashboardShortcuts: DashboardShortcut[];
+  scheduleArtworkRollSpeed: number;
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
   nounNoteTargetFolder: string;
@@ -121,6 +123,7 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   infrasFolder: DEFAULT_INFRAS_FOLDER,
   infrasPins: [],
   dashboardShortcuts: [...DEFAULT_DASHBOARD_SHORTCUTS],
+  scheduleArtworkRollSpeed: DEFAULT_SCHEDULE_ARTWORK_ROLL_SPEED,
   noteRelationMappings: [
   ],
   questionNoteTargetFolder: "",
@@ -145,6 +148,15 @@ export default class ObsidianEvePlugin extends Plugin {
     this.refreshDashboard?.();
   }
 
+  private readonly artworkSpeedListeners = new Set<() => void>();
+
+  async setScheduleArtworkRollSpeed(speed: number): Promise<void> {
+    const normalized = normalizeScheduleArtworkRollSpeed(speed);
+    await this.settingsWriter.save({ scheduleArtworkRollSpeed: normalized });
+    this.settings.scheduleArtworkRollSpeed = normalized;
+    this.artworkSpeedListeners.forEach(listener => listener());
+  }
+
   async setInfrasFolder(value: string): Promise<void> {
     this.settings.infrasFolder = value.trim() ? normalizePath(value.trim()) : DEFAULT_INFRAS_FOLDER;
     this.refreshInfras?.();
@@ -152,6 +164,7 @@ export default class ObsidianEvePlugin extends Plugin {
   }
 
   async onload(): Promise<void> {
+    this.register(disableManagerTooltips());
     await this.loadSettings();
     new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
@@ -168,18 +181,7 @@ export default class ObsidianEvePlugin extends Plugin {
     });
     this.refreshInfras = infras.refresh;
     registerDevsLinkCreation(this, () => this.settings.devTemplatePath);
-    const openMindsetsDashboard = registerMindsetsView(this,
-      () => this.settings.mindsetsManagedFolders,
-      async folders => {
-        const previous = this.settings.mindsetsManagedFolders;
-        this.settings.mindsetsManagedFolders = folders;
-        try {
-          await this.saveSettings();
-        } catch (error) {
-          this.settings.mindsetsManagedFolders = previous;
-          throw error;
-        }
-      });
+    const openMindsetsDashboard = registerMindsetsView(this, () => this.settings.mindsetsManagedFolders);
     const getTimelineColors = () => ({
       folder: this.settings.timelineColorsFolder,
       rules: this.settings.timelineFolderColors
@@ -194,8 +196,8 @@ export default class ObsidianEvePlugin extends Plugin {
       name: "Organize vault files",
       callback: () => void new Organizer(this.app, this.settings).organizeFiles()
     });
-    this.addRibbonIcon("folder-cog", "Organize vault files", () => void new Organizer(this.app, this.settings).organizeFiles());
-    this.addRibbonIcon("languages", "Convert full-width characters to ASCII", () => this.convertFullWidthCharacters());
+    addDashboardRibbonIcon(this, "folder-cog", "Organize vault files", () => void new Organizer(this.app, this.settings).organizeFiles());
+    addDashboardRibbonIcon(this, "languages", "Convert full-width characters to ASCII", () => this.convertFullWidthCharacters());
     this.addCommand({
       id: "convert-full-width-characters",
       name: "Convert full-width characters to ASCII",
@@ -213,7 +215,7 @@ export default class ObsidianEvePlugin extends Plugin {
       callback: () => void propertyHistoryCleaner.open()
     });
     this.progressTracker = new ProgressTracker(this.app);
-    this.addRibbonIcon("pie-chart", "Open manager panel", () => this.openContextualProgress());
+    addDashboardRibbonIcon(this, "pie-chart", "Open manager panel", () => this.openContextualProgress());
     this.addCommand({
       id: "log-activity-time",
       name: "Open manager panel",
@@ -242,10 +244,18 @@ export default class ObsidianEvePlugin extends Plugin {
       game: this.settings.psnGameFolder,
       book: this.settings.bookLibraryFolder
     })[kind];
+    const scheduleArtworkSpeed: ScheduleArtworkSpeedSetting = {
+      getSpeed: () => this.settings.scheduleArtworkRollSpeed,
+      subscribe: listener => {
+        this.artworkSpeedListeners.add(listener);
+        return () => this.artworkSpeedListeners.delete(listener);
+      }
+    };
     const mediaNoteActions = {
       getFolder: getMediaFolder,
       getCoverField: () => this.settings.coverField,
       getTimelineColors,
+      artworkSpeed: scheduleArtworkSpeed,
       openProgress: (file: TFile) => this.progressTracker.openMediaNote(file),
       fillMetadata: (file: TFile) => new MetadataFiller(this.app, () => this.settings, () => this.saveSettings()).fill(file)
     };
@@ -259,7 +269,7 @@ export default class ObsidianEvePlugin extends Plugin {
       infras: infras.open,
       books: openBooks,
       games: openGames
-    }, () => this.settings.dashboardShortcuts, icons => this.setDashboardShortcuts(icons));
+    }, () => this.settings.dashboardShortcuts, scheduleArtworkSpeed);
     this.refreshDashboard = dashboardOpeners.refresh;
     registerScheduleView(this, { game: () => openGames(true), book: () => openBooks(true) }, dashboardOpeners.openScheduler);
     openMediaLibrary = registerGameLibraryView(this, {
@@ -318,8 +328,9 @@ export default class ObsidianEvePlugin extends Plugin {
     const metadataLegacy = await this.loadLegacyMetadataSettings();
     const source = { ...(legacy ?? {}), ...(saved ?? {}) };
     const settingsSource = { ...source } as Record<string, unknown>;
-    delete settingsSource.aliasesInTraditionalChinese;
     delete settingsSource.devsShowAliases;
+    const legacyRollSeconds = settingsSource.scheduleArtworkRollSeconds;
+    delete settingsSource.scheduleArtworkRollSeconds;
     for (const key of this.retiredMediaSettings) delete settingsSource[key];
     const activity = normalizeActivitySettings(source.activities ? source : activityLegacy);
     const hasMetadataSettings = Object.prototype.hasOwnProperty.call(source, "twitchClientId")
@@ -342,6 +353,11 @@ export default class ObsidianEvePlugin extends Plugin {
       timelineFolderColors: normalizeFolderColorRules(source.timelineFolderColors),
       timelineColorsFolder: typeof source.timelineColorsFolder === "string" ? normalizeColorFolder(source.timelineColorsFolder) : "",
       dashboardShortcuts: normalizeDashboardShortcuts(source.dashboardShortcuts),
+      // Migrate the old seconds-per-roll setting: 30s was the default, so
+      // it becomes 1.0x and other values scale from there.
+      scheduleArtworkRollSpeed: normalizeScheduleArtworkRollSpeed(
+        source.scheduleArtworkRollSpeed
+          ?? (typeof legacyRollSeconds === "number" && legacyRollSeconds > 0 ? 30 / legacyRollSeconds : undefined)),
       infrasPins: Array.isArray(source.infrasPins)
         ? [...new Set(source.infrasPins.filter((path): path is string => typeof path === "string" && !!path.trim()))] : [],
       infrasFolder: typeof source.infrasFolder === "string" && source.infrasFolder.trim()
@@ -360,6 +376,7 @@ export default class ObsidianEvePlugin extends Plugin {
         : configuredQuestionTarget,
       ...activity,
       ...metadata,
+      aliasesInTraditionalChinese: source.aliasesInTraditionalChinese !== false,
       ...normalizeGameLibrarySettings(source)
     };
     for (const [key, fallback, preferred] of [
@@ -378,9 +395,8 @@ export default class ObsidianEvePlugin extends Plugin {
       && source.activities.some((activity) => activity?.property === "📚" || activity?.property === "🎮" || activity?.property === "📺" || activity?.property === "💻");
     const needsMetadataMigration = !hasMetadataSettings && metadataLegacy !== null;
     const needsRetiredMediaSettingsRemoval = this.retiredMediaSettings.some(key => key in source);
-    const needsAliasSettingRemoval = "aliasesInTraditionalChinese" in source;
     const needsDevsAliasSettingRemoval = "devsShowAliases" in source;
-    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsRetiredMediaSettingsRemoval || needsQuestionTargetMigration || needsAliasSettingRemoval || needsDevsAliasSettingRemoval) await this.saveSettings();
+    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsRetiredMediaSettingsRemoval || needsQuestionTargetMigration || needsDevsAliasSettingRemoval) await this.saveSettings();
   }
 
   private async loadLegacyOrganizerSettings(): Promise<Partial<ObsidianEveSettings> | null> {
@@ -578,6 +594,31 @@ class ObsidianEveSettingTab extends PluginSettingTab {
           icons => this.plugin.setDashboardShortcuts(icons)).open();
       }));
 
+    const scheduler = this.renderSection(main, "Scheduler");
+    const speedSetting = new Setting(scheduler).setName("Artwork roll speed")
+      .setDesc("Set to 0 to stop artwork movement.");
+    speedSetting.addSlider(slider => {
+      const showSpeed = () => speedSetting.setDesc(
+        `${this.plugin.settings.scheduleArtworkRollSpeed.toFixed(1)}×. Set to 0 to stop artwork movement.`);
+      const saveSpeed = async (value: number) => {
+        try {
+          await this.plugin.setScheduleArtworkRollSpeed(value);
+          slider.setValue(this.plugin.settings.scheduleArtworkRollSpeed);
+          showSpeed();
+        } catch {
+          slider.setValue(this.plugin.settings.scheduleArtworkRollSpeed);
+          new Notice("Could not save artwork roll speed.");
+        }
+      };
+      slider.setLimits(SCHEDULE_ARTWORK_ROLL_SPEED_MIN, SCHEDULE_ARTWORK_ROLL_SPEED_MAX, SCHEDULE_ARTWORK_ROLL_SPEED_STEP)
+        .setValue(this.plugin.settings.scheduleArtworkRollSpeed);
+      slider.sliderEl.setAttribute("aria-label", "Artwork roll speed");
+      slider.sliderEl.addEventListener("change", () => void saveSpeed(slider.getValue()));
+      speedSetting.addExtraButton(button => button.setIcon("rotate-ccw").setTooltip("Reset roll speed")
+        .onClick(() => void saveSpeed(DEFAULT_SCHEDULE_ARTWORK_ROLL_SPEED)));
+      showSpeed();
+    });
+
     const organizer = this.renderSection(main, "Organizer");
     this.renderOrganizerSettings(organizer);
 
@@ -684,6 +725,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
             const selected = this.plugin.settings.mindsetsManagedFolders ?? [];
             this.plugin.settings.mindsetsManagedFolders = [...new Set(selected.map(folder => folder === missing ? value : folder))];
             await this.plugin.saveSettings();
+            refreshMindsetsViews(this.app);
             setting.settingEl.remove();
             enableFolderToggle.get(value)?.();
           });
@@ -699,6 +741,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
               else selected.delete(folder);
               this.plugin.settings.mindsetsManagedFolders = [...selected];
               await this.plugin.saveSettings();
+              refreshMindsetsViews(this.app);
             });
           });
       }
@@ -836,6 +879,13 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     navigation.addPage(containerEl, "Catalog credentials", "Configure IGDB access.",
       page => this.renderCatalogCredentialSettings(page));
     containerEl.createEl("h3", { text: "Result preferences" });
+    new Setting(containerEl)
+      .setName("Fill Traditional Chinese aliases")
+      .setDesc("Fill blank aliases for games and books, preferring Hong Kong titles.")
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.aliasesInTraditionalChinese).onChange(async value => {
+        this.plugin.settings.aliasesInTraditionalChinese = value;
+        await this.plugin.saveSettings();
+      }));
     new Setting(containerEl)
       .setName("Ask before choosing among multiple matches")
       .setDesc("Show a result picker whenever a catalog search has more than one match.")

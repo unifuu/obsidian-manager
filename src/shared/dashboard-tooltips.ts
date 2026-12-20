@@ -32,26 +32,73 @@ function moveAccessibleName(element: Element): void {
   element.removeAttribute("aria-label");
 }
 
+function isTooltipButton(element: Element): boolean {
+  return element.matches("button, [role='button'], .clickable-icon");
+}
+
+function clearNonButtonTooltip(element: Element): void {
+  if (isTooltipButton(element)) {
+    // Obsidian already renders a tooltip for labeled buttons.
+    if (element.hasAttribute("aria-label") || element.hasAttribute("data-tooltip")) {
+      element.removeAttribute("title");
+    }
+    return;
+  }
+  removeTooltipAttributes(element);
+  moveAccessibleName(element);
+}
+
 export function disableDashboardTooltips(root: HTMLElement): () => void {
   const clear = (element: Element) => {
-    removeTooltipAttributes(element);
-    moveAccessibleName(element);
+    clearNonButtonTooltip(element);
     element.querySelectorAll(`${TOOLTIP_SELECTOR},[aria-label]`).forEach(child => {
-      removeTooltipAttributes(child);
-      moveAccessibleName(child);
+      clearNonButtonTooltip(child);
     });
   };
   clear(root);
   const observer = new MutationObserver(records => {
     for (const record of records) {
       if (record.type === "attributes" && record.target instanceof Element) {
-        removeTooltipAttributes(record.target);
-        moveAccessibleName(record.target);
+        clearNonButtonTooltip(record.target);
       }
       for (const node of Array.from(record.addedNodes)) if (node instanceof Element) clear(node);
     }
   });
   observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [...TOOLTIP_ATTRIBUTES, "aria-label"] });
+  return () => observer.disconnect();
+}
+
+function isManagerElement(element: Element): boolean {
+  let current: Element | null = element;
+  while (current) {
+    if (Array.from(current.classList).some(name => name.startsWith("manager-") || name.startsWith("obsidian-eve-"))) return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
+/** Disable hover pop-outs on Manager views, dialogs, settings, and dynamic UI. */
+export function disableManagerTooltips(): () => void {
+  const body = document.body;
+  const clear = (element: Element): void => {
+    if (isManagerElement(element)) {
+      clearNonButtonTooltip(element);
+    }
+    element.querySelectorAll(`${TOOLTIP_SELECTOR},[aria-label]`).forEach(child => {
+      if (!isManagerElement(child)) return;
+      clearNonButtonTooltip(child);
+    });
+  };
+  clear(body);
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      if (record.type === "attributes" && record.target instanceof Element && isManagerElement(record.target)) {
+        clearNonButtonTooltip(record.target);
+      }
+      for (const node of Array.from(record.addedNodes)) if (node instanceof Element) clear(node);
+    }
+  });
+  observer.observe(body, { subtree: true, childList: true, attributes: true, attributeFilter: [...TOOLTIP_ATTRIBUTES, "aria-label"] });
   return () => observer.disconnect();
 }
 

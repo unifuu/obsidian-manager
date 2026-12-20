@@ -2,7 +2,7 @@ import { App, Component, ItemView, Notice, Plugin, TFile, setIcon } from "obsidi
 import { localDate } from "../media-library/matching";
 import { labelValues } from "../media-library/library-model";
 import { CATEGORIES, coverUrl, mediaFolderPaths, mediaNotes, type MediaFolderSetting } from "../media-library/library-notes";
-import { renderScheduleArtwork } from "./schedule-artwork";
+import { renderScheduleArtwork, scheduleArtworkDurationSeconds, scheduleArtworkPanDistance } from "./schedule-artwork";
 import { ScheduleDatesModal } from "./schedule-dates-modal";
 import { DAYS_PER_WEEK, scheduleDate, scheduleDayOffset, scheduleSpans, scheduleWeekStart, ScheduleItem, ScheduleLane, SchedulePeriod, ScheduleSpan, shiftScheduleDate, toScheduleItem } from "./schedule-model";
 import { SchedulePicker, SchedulePickerItem } from "./schedule-picker";
@@ -21,6 +21,25 @@ const BUFFER_WEEKS = 12;
 const WEEKS = BUFFER_WEEKS * 2 + 1;
 const DAYS = WEEKS * DAYS_PER_WEEK;
 
+export const DEFAULT_SCHEDULE_ARTWORK_ROLL_SPEED = 1;
+export const SCHEDULE_ARTWORK_ROLL_SPEED_MIN = 0;
+export const SCHEDULE_ARTWORK_ROLL_SPEED_MAX = 2;
+export const SCHEDULE_ARTWORK_ROLL_SPEED_STEP = 0.1;
+
+export interface ScheduleArtworkSpeedSetting {
+  getSpeed(): number;
+  subscribe(listener: () => void): () => void;
+}
+
+/** Roll speed multiplier, 0x to 2.0x in 0.1 steps; 0 stops and 1.0x is 10 px/s. */
+export function normalizeScheduleArtworkRollSpeed(value: unknown): number {
+  const speed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(speed)) return DEFAULT_SCHEDULE_ARTWORK_ROLL_SPEED;
+  const stepped = Math.round(speed / SCHEDULE_ARTWORK_ROLL_SPEED_STEP) * SCHEDULE_ARTWORK_ROLL_SPEED_STEP;
+  return Math.min(SCHEDULE_ARTWORK_ROLL_SPEED_MAX,
+    Math.max(SCHEDULE_ARTWORK_ROLL_SPEED_MIN, Math.round(stepped * 10) / 10));
+}
+
 export type ScheduleBoardState = { week: string; weekOffset: number };
 export const createScheduleBoardState = (): ScheduleBoardState => ({
   week: scheduleWeekStart(localDate(new Date())), weekOffset: 0
@@ -30,11 +49,13 @@ export class ScheduleBoard extends Component {
   private items = new Map<string, ScheduleItem>();
   private refreshTimer: number | undefined;
   private scrollObserver?: ResizeObserver;
+  private artworkObserver?: ResizeObserver;
   private active = false;
 
   constructor(
     private app: App, private containerEl: HTMLElement, private kind: MediaKind | "all", private getFolder: MediaFolderSetting, private getCoverField: () => string,
-    private getTimelineColors: () => TimelineColorOptions, private state: ScheduleBoardState = createScheduleBoardState()
+    private getTimelineColors: () => TimelineColorOptions, private state: ScheduleBoardState = createScheduleBoardState(),
+    private artworkSpeed?: ScheduleArtworkSpeedSetting
   ) { super(); }
 
   private get kinds(): readonly MediaKind[] { return this.kind === "all" ? ["game", "book"] : [this.kind]; }
@@ -48,6 +69,7 @@ export class ScheduleBoard extends Component {
     this.active = true;
     this.register(disableDashboardTooltips(this.containerEl));
     this.containerEl.addClass("manager-schedule");
+    if (this.artworkSpeed) this.register(this.artworkSpeed.subscribe(() => this.applyArtworkSpeed()));
     this.reload();
     const affectsSchedule = (path: string) => this.kinds.some(kind => mediaFolderPaths(kind, this.getFolder).some(root =>
       path === root || path.startsWith(root + "/") || root.startsWith(path + "/")));
@@ -62,11 +84,42 @@ export class ScheduleBoard extends Component {
     }));
   }
 
+  private get artworkRollSpeed(): number {
+    return normalizeScheduleArtworkRollSpeed(this.artworkSpeed?.getSpeed());
+  }
+
+  private applyArtworkSpeed(speed = this.artworkRollSpeed): void {
+    this.containerEl.querySelectorAll<HTMLImageElement>(".manager-schedule-artwork")
+      .forEach(image => this.updateArtworkDuration(image, speed));
+  }
+
+  /**
+   * Give one bar's artwork a duration from its actual pan distance, so
+   * portrait book covers and landscape game banners roll at the same
+   * pixels per second instead of finishing in the same time.
+   */
+  private updateArtworkDuration(image: HTMLImageElement, speed = this.artworkRollSpeed): void {
+    const bar = image.parentElement;
+    if (!bar || !image.naturalWidth || !image.naturalHeight) return;
+    const pan = scheduleArtworkPanDistance(
+      bar.clientWidth, bar.clientHeight, image.naturalWidth, image.naturalHeight);
+    const duration = scheduleArtworkDurationSeconds(pan, speed);
+    if (!duration) {
+      image.style.animation = "none";
+      image.style.objectPosition = "50% 30%";
+      return;
+    }
+    image.style.removeProperty("animation");
+    image.style.removeProperty("object-position");
+    image.style.setProperty("--manager-schedule-artwork-duration", `${duration}s`);
+  }
+
   onunload(): void {
     this.active = false;
     if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
     this.refreshTimer = undefined;
     this.scrollObserver?.disconnect();
+    this.artworkObserver?.disconnect();
     this.items.clear();
     this.containerEl.empty();
   }
@@ -95,6 +148,15 @@ export class ScheduleBoard extends Component {
 
   private draw(): void {
     this.scrollObserver?.disconnect();
+    this.artworkObserver?.disconnect();
+    // Bar width decides the rendered image height, so recompute each
+    // roll duration whenever a bar changes size.
+    this.artworkObserver = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        const image = entry.target.querySelector<HTMLImageElement>(".manager-schedule-artwork");
+        if (image) this.updateArtworkDuration(image);
+      }
+    });
     this.containerEl.empty();
     const header = this.containerEl.createDiv({ cls: "manager-schedule-header" });
     const category = this.kind === "all" ? undefined : CATEGORIES[this.kind];
@@ -232,8 +294,20 @@ export class ScheduleBoard extends Component {
     const dates = period.target
       ? `${period.start} to ${period.target}`
       : `Starts ${period.start}${period.historical ? "" : ", no target date"}`;
-    renderScheduleArtwork(bar, "manager-schedule-artwork", item.banner, item.cover,
-      () => bar.addClass("has-artwork"));
+    // Books and games both use full-bleed artwork. Books prefer the cover,
+    // games prefer the banner. Each image gets its own roll duration from
+    // its actual pan distance, so both roll at the same pixels per second
+    // for the speed set in the header.
+    const onArtworkLoad = (image: HTMLImageElement): void => {
+      bar.addClass("has-artwork");
+      this.updateArtworkDuration(image);
+      this.artworkObserver?.observe(bar);
+    };
+    if (item.lane === "books") {
+      renderScheduleArtwork(bar, "manager-schedule-artwork", item.cover, item.banner, onArtworkLoad);
+    } else {
+      renderScheduleArtwork(bar, "manager-schedule-artwork", item.banner, item.cover, onArtworkLoad);
+    }
     const open = bar.createEl("button", {
       cls: "manager-schedule-span-open",
       attr: { title: `${item.title} · ${dates}`, "aria-label": `Open ${item.title}, ${dates}` }

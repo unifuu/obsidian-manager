@@ -1,14 +1,14 @@
 import { App, Component, ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
-import { CATEGORIES, mediaFolderPaths, mediaNotes, type MediaFolderSetting } from "../media-library/library-notes";
+import { CATEGORIES, coverUrl, mediaFolderPaths, mediaNotes, type MediaFolderSetting } from "../media-library/library-notes";
 import {
-  labelValues, progressPercent, STATUS_LABELS, toLibraryMedia,
+  formatHours, labelValues, progressPercent, STATUS_LABELS, toLibraryMedia,
   type LibraryItem, type LibraryStatus
 } from "../media-library/library-model";
 import type { MediaKind } from "../media-library/matching";
 import { ScheduleDatesModal } from "../schedule/schedule-dates-modal";
 import { addDashboardRibbonIcon } from "../shared/dashboard-tooltips";
 
-import { createScheduleBoardState, ScheduleBoard } from "../schedule/schedule-view";
+import { createScheduleBoardState, ScheduleBoard, type ScheduleArtworkSpeedSetting } from "../schedule/schedule-view";
 import type { TimelineColorOptions } from "../timeline/folder-colors";
 
 const PAGE_SIZE = 50;
@@ -17,6 +17,7 @@ export interface MediaDashboardActions {
   getFolder: MediaFolderSetting;
   getCoverField: () => string;
   getTimelineColors: () => TimelineColorOptions;
+  artworkSpeed: ScheduleArtworkSpeedSetting;
   openProgress: (file: TFile) => void;
   fillMetadata: (file: TFile) => Promise<void>;
 }
@@ -30,7 +31,7 @@ interface MediaNote {
 }
 
 export function createMediaNotesState() {
-  return { group: "", origin: "", platformsOpen: true, originsOpen: true, status: "all" as LibraryStatus | "all", sort: "title" as "title" | "recent", query: "", limit: PAGE_SIZE };
+  return { group: "", origin: "", platformsOpen: true, originsOpen: true, dlc: "all" as "all" | "base" | "dlc", status: "all" as LibraryStatus | "all", sort: "title" as "title" | "recent", query: "", limit: PAGE_SIZE };
 }
 
 export class MediaNotesBoard extends Component {
@@ -92,6 +93,15 @@ export class MediaNotesBoard extends Component {
     }
 
     if (this.kind === "game") {
+      const dlc = toolbar.createEl("select", { attr: { "aria-label": "Filter by DLC" } });
+      for (const [value, text] of [["all", "Games and DLC"], ["base", "Base games"], ["dlc", "DLC only"]]) {
+        dlc.createEl("option", { value, text });
+      }
+      dlc.value = this.state.dlc;
+      dlc.onchange = () => {
+        this.state.dlc = dlc.value as typeof this.state.dlc;
+        this.resetResults();
+      };
       const statuses = (Object.keys(STATUS_LABELS) as LibraryStatus[]).map(value => [value, this.statusLabel(value)] as const);
       this.addButtonGroup(toolbar, "manager-mindsets-status-filter", "Filter by status",
         [["all", "All"], ...statuses], this.state.status, value => { this.state.status = value; });
@@ -226,7 +236,8 @@ export class MediaNotesBoard extends Component {
   ): void {
     const counts = new Map<string, number>();
     for (const note of this.notes) for (const label of labels(note)) counts.set(label, (counts.get(label) ?? 0) + 1);
-    const groups = [...counts].sort(([a], [b]) => a.localeCompare(b));
+    const groups = [...counts].sort(([a, countA], [b, countB]) =>
+      (this.kind === "game" ? countB - countA : 0) || a.localeCompare(b));
     mobile.empty();
     for (const [value, count] of [["", this.notes.length] as const, ...groups]) {
       const label = value || allLabel;
@@ -251,6 +262,7 @@ export class MediaNotesBoard extends Component {
     const matches = this.notes.filter(note => (!this.state.group || note.groups.includes(this.state.group))
       && (!this.state.origin || note.entry.origins.includes(this.state.origin))
       && (this.state.status === "all" || note.entry.status === this.state.status)
+      && (this.kind !== "game" || this.state.dlc === "all" || Boolean(note.entry.isDlc) === (this.state.dlc === "dlc"))
       && terms.every(term => note.searchable.includes(term)));
     matches.sort((a, b) => (this.state.sort === "recent" ? b.file.stat.mtime - a.file.stat.mtime : 0)
       || a.entry.title.localeCompare(b.entry.title, undefined, { numeric: true, sensitivity: "base" })
@@ -281,21 +293,64 @@ export class MediaNotesBoard extends Component {
   private renderNote(list: HTMLElement, note: MediaNote): void {
     const { file, entry, aliases } = note;
     const row = list.createEl("li");
-    const open = row.createEl("button", { cls: "manager-devs-note", attr: { type: "button" } });
-    setIcon(open.createSpan({ cls: "manager-devs-note-icon", attr: { "aria-hidden": "true" } }), this.category.icon);
+    const main = row.createDiv({ cls: "manager-media-note-main" });
+    const open = main.createEl("button", { cls: "manager-devs-note", attr: { type: "button" } });
+    const icon = open.createSpan({ cls: "manager-devs-note-icon", attr: { "aria-hidden": "true" } });
+    const properties = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const cover = coverUrl(this.app, file, properties?.[this.actions.getCoverField()]);
+    if (cover) {
+      icon.addClass("manager-media-note-cover");
+      const image = icon.createEl("img", { attr: { alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
+      image.onerror = () => {
+        icon.empty();
+        icon.removeClass("manager-media-note-cover");
+        setIcon(icon, this.category.icon);
+      };
+      image.src = cover;
+    } else {
+      setIcon(icon, this.category.icon);
+    }
     const identity = open.createSpan({ cls: "manager-devs-note-identity" });
     const heading = identity.createSpan({ cls: "manager-devs-note-heading" });
-    heading.createSpan({ cls: "manager-devs-note-title", text: entry.title });
-    if (!this.state.group) for (const label of this.kind === "book" ? entry.categories ?? [] : entry.platforms) {
-      heading.createSpan({ cls: "manager-devs-category-pill", text: label });
+    for (const flag of entry.originFlags) {
+      heading.createSpan({ text: flag.emoji, attr: { role: "img", "aria-label": flag.label } });
     }
-    if (aliases.length) identity.createSpan({ cls: "manager-devs-muted manager-devs-note-aliases", text: aliases.join(" · ") });
+    heading.createSpan({ cls: "manager-devs-note-title", text: entry.title });
+    const categories = this.kind === "book" && !this.state.group ? entry.categories ?? [] : [];
+    if (aliases.length) {
+      heading.createSpan({ cls: "manager-devs-muted manager-media-note-alias", text: aliases[0] });
+    }
+    if (aliases.length > 1) {
+      const more = main.createEl("button", {
+        cls: "manager-media-note-more-aliases",
+        text: `+${aliases.length - 1}`,
+        attr: { type: "button", "aria-label": `More aliases for ${entry.title}`, "aria-haspopup": "menu" }
+      });
+      more.onclick = () => {
+        const menu = new Menu();
+        for (const alias of aliases.slice(1)) {
+          menu.addItem(item => item.setTitle(alias).onClick(() => open.click()));
+        }
+        const position = more.getBoundingClientRect();
+        menu.showAtPosition({ x: position.left, y: position.bottom }, more.ownerDocument);
+      };
+    }
+    const showPlaytime = this.kind === "game" && entry.playtime !== undefined;
+    if (entry.creators.length || categories.length || showPlaytime || entry.isDlc) {
+      const metadata = identity.createSpan({ cls: "manager-media-note-metadata" });
+      const chip = (text: string, kind: "creator" | "playtime" | "dlc") =>
+        metadata.createSpan({ cls: `manager-media-note-chip is-${kind}`, text });
+      entry.creators.forEach(creator => chip(creator, "creator"));
+      for (const category of categories) metadata.createSpan({ cls: "manager-devs-category-pill", text: category });
+      if (showPlaytime && entry.playtime !== undefined) chip(formatHours(entry.playtime), "playtime");
+      if (entry.isDlc) chip("DLC", "dlc");
+    }
     open.onclick = () => void this.app.workspace.getLeaf(true).openFile(file).catch(() => new Notice("Could not open this note."));
 
     const details = row.createDiv({ cls: "manager-media-note-details" });
     const percent = progressPercent(entry);
     if (percent !== undefined) details.createSpan({ cls: "manager-devs-muted", text: `${percent}%`, attr: { title: "Chapter progress" } });
-    details.createSpan({ cls: `manager-media-note-status is-${entry.status}`, text: this.statusLabel(entry.status) });
+    details.createSpan({ cls: `manager-media-note-status manager-mindsets-status is-${entry.status}${entry.status === "completed" ? " is-done" : ""}`, text: this.statusLabel(entry.status) });
     const actions = row.createEl("button", {
       cls: "manager-media-note-actions", attr: { type: "button", "aria-label": `Actions for ${entry.title}`, "aria-haspopup": "menu" }
     });
@@ -354,7 +409,7 @@ export function registerMediaNotesDashboard(
       this.scheduleToggle?.setAttribute("aria-expanded", String(open));
       if (open && !this.scheduleBoard) {
         this.scheduleBoard = this.addChild(new ScheduleBoard(this.app, this.scheduleHost, kind,
-          actions.getFolder, actions.getCoverField, actions.getTimelineColors, this.scheduleState));
+          actions.getFolder, actions.getCoverField, actions.getTimelineColors, this.scheduleState, actions.artworkSpeed));
       } else if (!open && this.scheduleBoard) {
         this.removeChild(this.scheduleBoard);
         this.scheduleBoard = undefined;

@@ -356,16 +356,16 @@
 .manager-schedule-span.continues-after { margin-inline-end: 0; border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: 0; }
 .manager-schedule-span button { min-width: 0; height: auto; background: transparent; box-shadow: none; }
 .manager-schedule-span button:hover { background: var(--background-modifier-hover); }
-.manager-schedule-span .manager-schedule-span-open { display: flex; flex: 1; align-items: center; justify-content: flex-start; padding: 3px 5px; font-size: calc(var(--font-ui-small) * 1.2); font-weight: var(--font-semibold); }
+.manager-schedule-span .manager-schedule-span-open { display: flex; flex: 1; align-items: center; justify-content: center; padding: 3px 5px; padding-inline-start: clamp(5px, 15%, 27px); font-size: calc(var(--font-ui-small) * 1.4); font-weight: var(--font-semibold); }
 .manager-schedule-span-open span {
   position: sticky;
-  inset-inline-start: calc(var(--manager-schedule-lane-width) + 5px);
+  inset-inline-start: calc(var(--manager-schedule-lane-width) + 10px);
   display: -webkit-box;
   min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
   white-space: normal;
-  text-align: start;
+  text-align: center;
   line-height: 1.2;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -382,12 +382,33 @@
 .manager-schedule-span.has-artwork button { position: relative; z-index: 2; color: #fff; }
 .manager-schedule-span.has-artwork button:hover { background: rgb(255 255 255 / 13%); }
 .manager-schedule-span.has-artwork .manager-schedule-span-open > span { text-shadow: 0 1px 3px rgb(0 0 0 / 80%); }
+.manager-schedule-artwork {
+  /* Full-bleed artwork for books and games, no blur. Roll the crop from
+     the top of the image to the bottom and back. Duration is set per
+     image in schedule-view.ts from its actual pan distance, so books
+     and games move at the same pixels per second (10 px/s at 1.0x,
+     adjustable 0.1x-2.0x in the Schedule header). */
+  object-position: 50% 0%;
+  animation: manager-schedule-artwork-pan var(--manager-schedule-artwork-duration, 30s) ease-in-out infinite alternate;
+}
+.manager-schedule-span:nth-child(2n) .manager-schedule-artwork { animation-delay: calc(var(--manager-schedule-artwork-duration, 30s) / -3); }
+.manager-schedule-span:nth-child(3n) .manager-schedule-artwork { animation-delay: calc(var(--manager-schedule-artwork-duration, 30s) * -2 / 3); }
+.manager-schedule-span:hover .manager-schedule-artwork { animation-play-state: paused; }
+@keyframes manager-schedule-artwork-pan {
+  0%, 10% { object-position: 50% 0%; }
+  90%, 100% { object-position: 50% 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .manager-schedule-artwork {
+    animation: none; object-position: 50% 30%;
+  }
+}
 .manager-schedule-edit svg { width: 13px; height: 13px; }
 .manager-schedule-empty { margin-top: 12px; color: var(--text-muted); }
-.manager-schedule-picker-results { align-content: start; grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr)); }
-.manager-schedule-picker-results .obsidian-eve-progress-plan-cover { aspect-ratio: 16 / 9; }
+.manager-schedule-picker-results { align-content: start; grid-template-columns: repeat(auto-fill, minmax(min(92px, 100%), 1fr)); }
+.manager-schedule-picker-results .obsidian-eve-progress-plan-cover { max-width: 82px; }
 .manager-schedule-picker-results > .suggestion-empty { grid-column: 1 / -1; }
-.manager-schedule-picker-title { text-align: center; overflow-wrap: anywhere; }
+.manager-schedule-picker-title { font-size: var(--font-ui-small); text-align: center; overflow-wrap: anywhere; }
 .manager-schedule-modal-field { display: grid; gap: 6px; margin: 16px 0; }
 .manager-schedule-modal-actions { justify-content: flex-end; gap: 8px; }
 
@@ -1474,7 +1495,7 @@
 .manager-media-notes-list li + li { border-top: 1px solid var(--background-modifier-border); }
 .manager-media-notes button.manager-devs-note { padding-inline: 8px; justify-content: start; cursor: pointer; }
 .manager-media-note-details { display: flex; flex-wrap: wrap; justify-content: end; gap: 4px 8px; align-items: center; }
-.manager-media-note-status { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.manager-media-note-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .manager-media-note-status.is-playing { color: var(--text-success); }
 .manager-media-note-status.is-completed { color: var(--text-accent); }
 .manager-media-notes button.manager-media-note-actions {
@@ -1619,3 +1640,31 @@
 .manager-dashboard-scheduler { min-width: 0; margin-top: 12px; }
 .manager-dashboard-scheduler .manager-schedule-board { --manager-schedule-lane-width: 64px; }
 .manager-dashboard-scheduler .manager-schedule-lane-label { font-size: var(--font-ui-smaller); }
+
+.manager-devs-note .manager-media-note-cover { width: 26px; height: 36px; flex: 0 0 26px; }
+.manager-media-note-cover img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: var(--radius-s); }
+
+.manager-media-note-metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; font-size: var(--font-ui-smaller); }
+.manager-media-note-chip { display: inline-block; max-width: 100%; padding: 1px 7px; border-radius: 999px; background: var(--background-modifier-hover); overflow-wrap: anywhere; }
+.manager-media-note-chip.is-creator { --manager-chip-color: var(--color-purple); }
+.manager-media-note-chip.is-playtime { --manager-chip-color: var(--color-blue); }
+.manager-media-note-chip.is-dlc { --manager-chip-color: var(--color-orange); }
+.manager-media-note-metadata .manager-media-note-chip {
+  background: color-mix(in srgb, var(--manager-chip-color) 16%, transparent);
+  color: color-mix(in srgb, var(--manager-chip-color) 45%, var(--text-normal));
+}
+
+.manager-media-notes .manager-devs-note-heading { flex-wrap: nowrap; align-items: flex-start; min-width: 0; }
+.manager-media-notes .manager-devs-note-title {
+  display: -webkit-box; min-width: 0; overflow: hidden; white-space: normal;
+  overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.manager-media-notes .manager-devs-note-heading > [role="img"] { flex: none; }
+
+.manager-media-note-main { display: flex; align-items: flex-start; min-width: 0; }
+.manager-media-note-main > .manager-devs-note { flex: 1; min-width: 0; }
+.manager-media-note-alias { min-width: 0; max-width: 38%; flex: 0 3 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--font-ui-smaller); }
+.manager-media-note-alias::before { content: "· "; }
+.manager-media-note-more-aliases { flex: none; margin-block-start: 3px; font-size: var(--font-ui-smaller); }
+.manager-media-note-metadata { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.manager-media-note-metadata > span { flex: none; max-width: none; white-space: nowrap; }

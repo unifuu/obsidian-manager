@@ -1,6 +1,6 @@
 import { bindLatestReminderRow } from "../timeline/timeline-reminder-row";
 import { FocusReviewModal } from "../timeline/focus-review";
-import { DASHBOARD_SHORTCUTS, DashboardIconsModal, type DashboardShortcut } from "./dashboard-icons";
+import { DASHBOARD_SHORTCUTS, type DashboardShortcut } from "./dashboard-icons";
 import { TimelineReminder } from "../timeline/timeline-reminder";
 import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
@@ -8,10 +8,10 @@ import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline, type NoteActivity } from "../timeline/note-timeline";
 import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { AppleSchedule } from "../timeline/calendar-timeline";
-import { createScheduleBoardState, ScheduleBoard } from "../schedule/schedule-view";
+import { createScheduleBoardState, ScheduleBoard, type ScheduleArtworkSpeedSetting } from "../schedule/schedule-view";
 import type { MediaFolderSetting } from "../media-library/library-notes";
 import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
-import { isDailyNote } from "./activity";
+import { findDailyNotesForDay, openOrCreateDailyNote } from "./daily-note-open";
 import { renderJournalReview } from "./journal-history-view";
 import { renderTimelineStream, shiftStreamDay } from "./stream-view";
 import { findSections, localDay, taskLines } from "./today-model";
@@ -38,13 +38,14 @@ class TodayView extends ItemView {
   private sending = false;
   private selectedDay?: Date;
   private streamDay?: Date;
+  private dateClickTimer?: number;
   private tab: DashboardTab = "Today";
   private readonly scheduleState = createScheduleBoardState();
   constructor(
     leaf: WorkspaceLeaf, private notes: NoteTimeline, private calendar: AppleSchedule,
     private getCoverField: () => string, private getTimelineColors: () => TimelineColorOptions, private getMediaFolder: MediaFolderSetting,
     private dashboardOpeners: DashboardNavigation, private reminder: TimelineReminder, private getShortcuts: () => readonly DashboardShortcut[],
-    private saveShortcuts: (icons: DashboardShortcut[]) => Promise<void>
+    private artworkSpeed: ScheduleArtworkSpeedSetting
   ) { super(leaf); }
   getViewType(): string { return VIEW_TYPE; }
   getDisplayText(): string { return "Dashboard"; }
@@ -62,6 +63,8 @@ class TodayView extends ItemView {
   }
   private clear(): void {
     this.generation++;
+    if (this.dateClickTimer !== undefined) window.clearTimeout(this.dateClickTimer);
+    this.dateClickTimer = undefined;
     if (this.renderScope) this.removeChild(this.renderScope);
     this.renderScope = undefined;
     this.addCalendarActions = undefined;
@@ -70,7 +73,7 @@ class TodayView extends ItemView {
   private renderScheduler(root: HTMLElement, scope: Component): void {
     const content = root.createEl("section", { cls: "manager-dashboard-scheduler manager-media-schedule" });
     scope.addChild(new ScheduleBoard(this.app, content, "all", this.getMediaFolder,
-      this.getCoverField, this.getTimelineColors, this.scheduleState));
+      this.getCoverField, this.getTimelineColors, this.scheduleState, this.artworkSpeed));
   }
 
   private reopenReminder(entry: NoteActivity, day: string, button: HTMLButtonElement): void {
@@ -83,6 +86,21 @@ class TodayView extends ItemView {
       }
     } catch {
       new Notice("Could not reopen the Timeline Reminder.");
+    }
+  }
+
+  private async openDailyNote(day: string): Promise<void> {
+    const files = findDailyNotesForDay(this.app, day);
+    if (files.length > 1) {
+      new Notice(`Multiple daily notes match ${day}.`);
+      return;
+    }
+    try {
+      const file = files[0] ?? await openOrCreateDailyNote(this.app, day);
+      await this.app.workspace.getLeaf(true).openFile(file);
+      if (!files.length) void this.refresh();
+    } catch (error) {
+      new Notice(`Could not open the daily note. ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -110,13 +128,12 @@ class TodayView extends ItemView {
       title.createDiv({ cls: "manager-today-muted", text: selected.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) });
     }
     const actions = header.createDiv({ cls: "manager-today-actions" });
-    const matchingNotes = () => this.app.vault.getMarkdownFiles().filter(file =>
-      file.basename === day && isDailyNote(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}));
+    const matchingNotes = () => findDailyNotesForDay(this.app, day);
     for (const id of this.getShortcuts()) {
       const shortcut = DASHBOARD_SHORTCUTS.find(item => item.id === id);
       if (!shortcut) continue;
       const { label, icon } = shortcut;
-      const caption = id === "dailyNote" ? `Open daily note for ${day}` : label;
+      const caption = id === "dailyNote" ? "Open today’s daily note" : label;
       const button = actions.createEl("button", { attr: { title: caption, "aria-label": caption } });
       setIcon(button, icon);
       button.onclick = () => {
@@ -125,20 +142,12 @@ class TodayView extends ItemView {
           this.streamDay = undefined;
           void this.refresh();
         } else if (id === "dailyNote") {
-          const files = matchingNotes();
-          if (files.length !== 1) {
-            new Notice(files.length ? `Multiple daily notes match ${day}.` : `No daily note exists for ${day}.`);
-            return;
-          }
-          void this.app.workspace.getLeaf(true).openFile(files[0]);
+          void this.openDailyNote(localDay(now));
         } else {
           void this.dashboardOpeners[id]();
         }
       };
     }
-    const manage = actions.createEl("button", { attr: { type: "button", title: "Manage Dashboard icons", "aria-label": "Manage Dashboard icons" } });
-    setIcon(manage, "settings-2");
-    manage.onclick = () => new DashboardIconsModal(this.app, this.getShortcuts(), this.saveShortcuts).open();
     const nav = root.createDiv({ cls: "manager-today-tabs", attr: { role: "group", "aria-label": "Daily dashboard views" } });
     for (const name of ["Today", "Scheduler", "Stream", "Review"] as const) {
       const label = name === "Stream" ? "Timeline" : name;
@@ -184,10 +193,27 @@ class TodayView extends ItemView {
       const date = new Date(monday);
       date.setDate(date.getDate() + i);
       const key = localDay(date);
-      const button = strip.createEl("button", { cls: "manager-today-date" + (key === day ? " is-selected" : "") + (key === localDay(now) ? " is-today" : ""), attr: { "aria-label": date.toLocaleDateString("en-US", { dateStyle: "full" }), "aria-pressed": String(key === day) } });
+      const fullDate = date.toLocaleDateString("en-US", { dateStyle: "full" });
+      const button = strip.createEl("button", { cls: "manager-today-date" + (key === day ? " is-selected" : "") + (key === localDay(now) ? " is-today" : ""), attr: { "aria-label": `${fullDate}. Double-click to open this daily note.`, title: "Double-click to open this daily note", "aria-pressed": String(key === day) } });
       button.createSpan({ cls: "manager-today-date-number", text: String(date.getDate()) });
       button.createSpan({ cls: "manager-today-date-weekday", text: date.toLocaleDateString("en-US", { weekday: "short" }) });
-      button.onclick = () => { this.selectedDay = key === localDay(now) ? undefined : date; void this.refresh(); };
+      button.onclick = () => {
+        if (this.dateClickTimer !== undefined) window.clearTimeout(this.dateClickTimer);
+        strip.querySelectorAll(".manager-today-date.is-selected").forEach(item => item.removeClass("is-selected"));
+        button.addClass("is-selected");
+        button.setAttribute("aria-pressed", "true");
+        this.selectedDay = key === localDay(now) ? undefined : date;
+        this.dateClickTimer = window.setTimeout(() => {
+          this.dateClickTimer = undefined;
+          void this.refresh();
+        }, 300);
+      };
+      button.ondblclick = event => {
+        event.preventDefault();
+        if (this.dateClickTimer !== undefined) window.clearTimeout(this.dateClickTimer);
+        this.dateClickTimer = undefined;
+        void this.openDailyNote(key);
+      };
     }
     const next = calendar.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Next day", "aria-label": "Next day" } });
     setIcon(next, "chevron-right");
@@ -304,10 +330,13 @@ class TodayView extends ItemView {
         }
       };
     }
+    const taskArea = root.createDiv({ cls: "manager-today-task-area" });
+    taskArea.createDiv({ cls: "manager-today-muted", text: "Loading tasks…", attr: { role: "status" } });
+    root.appendChild(timeline);
     const files = matchingNotes();
     if (files.length !== 1) {
-      root.createEl("p", { text: files.length ? "Multiple daily notes match this date. Open the intended note and resolve the duplicate date before using this dashboard." : "No daily note exists for this date. Create a note with type: [[🗓️]], then refresh." });
-      root.appendChild(timeline);
+      taskArea.empty();
+      taskArea.createEl("p", { text: files.length ? "Multiple daily notes match this date. Open the intended note and resolve the duplicate date before using this dashboard." : "No daily note exists for this date. Use Open daily note in the Dashboard header to create it from your Daily Notes template." });
       return;
     }
     const file = files[0];
@@ -319,7 +348,8 @@ class TodayView extends ItemView {
       const taskSections = found.filter(item => item.kind === "tasks");
       const checklist = taskSections.flatMap(part => taskLines(part.body, part.start));
 
-      const section = root.createEl("section", { cls: "manager-today-section manager-today-section-tasks" });
+      taskArea.empty();
+      const section = taskArea.createEl("section", { cls: "manager-today-section manager-today-section-tasks" });
       const heading = section.createDiv({ cls: "manager-today-section-header" });
       const tasksTitle = heading.createEl("h2", { cls: "manager-dashboard-heading" });
       const sectionLink = (title: HTMLElement, label: string, icon: string, section?: (typeof found)[number]) => {
@@ -347,7 +377,50 @@ class TodayView extends ItemView {
       };
       updateCounts();
       if (!taskSections.length) section.createDiv({ cls: "manager-today-muted", text: "No tasks section in this note." });
+      const queuedTaskEdits: Array<{
+        match: (typeof taskSections)[number];
+        row: (typeof checklist)[number];
+        index: number;
+        status: string;
+        previousStatus: string;
+        item?: HTMLLIElement;
+        placeTask: (item: HTMLLIElement, index: number) => void;
+      }> = [];
       let saving = false;
+      const saveQueuedTaskEdits = async () => {
+        if (saving) return;
+        saving = true;
+        while (queuedTaskEdits.length) {
+          const edit = queuedTaskEdits.shift()!;
+          let updated = source;
+          try {
+            await this.notes.editTasks(file, current => {
+              const liveSection = findSections(current, getFrontMatterInfo(current).contentStart)
+                .filter(part => part.kind === "tasks")[taskSections.indexOf(edit.match)];
+              if (!liveSection || liveSection.heading !== edit.match.heading) throw new Error("Task section has changed");
+              const liveRow = taskLines(liveSection.body, liveSection.start)[edit.index];
+              if (!liveRow || liveRow.text !== edit.row.text) throw new Error("Task list has changed");
+              updated = current.slice(0, liveRow.statusOffset) + edit.status + current.slice(liveRow.statusOffset + 1);
+              return updated;
+            });
+            source = updated;
+          } catch {
+            if (!queuedTaskEdits.some(next => next.row === edit.row)) edit.row.status = edit.previousStatus;
+            updateCounts();
+            new Notice("Could not save the task. Refresh and try again.");
+          }
+          edit.item?.toggleClass("manager-task-completed", edit.row.status.toLowerCase() === "x");
+          edit.item?.setAttribute("data-task", edit.row.status);
+          edit.item?.toggleClass("is-checked", edit.row.status.toLowerCase() === "x");
+          if (edit.item) edit.placeTask(edit.item, edit.index);
+          const checkbox = edit.item?.querySelector<HTMLInputElement>(".manager-owned-task-checkbox");
+          if (checkbox) {
+            checkbox.checked = edit.row.status.toLowerCase() === "x";
+            checkbox.setAttribute("data-task", edit.row.status);
+          }
+        }
+        saving = false;
+      };
       for (const match of taskSections) {
         const panel = section.createDiv({ cls: "manager-today-panel" });
         const body = panel.createDiv({ cls: "markdown-rendered" });
@@ -403,38 +476,15 @@ class TodayView extends ItemView {
           if (item) placeTask(item, index);
           checkbox.addEventListener("click", event => {
             event.stopImmediatePropagation();
-            if (saving) { event.preventDefault(); return; }
-            saving = true;
+            event.preventDefault();
             const status = row.status === " " ? "x" : " ";
-            checkbox.disabled = true;
-            void (async () => {
-              try {
-                let updated = source;
-                await this.notes.editTasks(file, current => {
-                  const liveSection = findSections(current, getFrontMatterInfo(current).contentStart)
-                    .filter(part => part.kind === "tasks")[taskSections.indexOf(match)];
-                  if (!liveSection || liveSection.heading !== match.heading) throw new Error("Task section has changed");
-                  const liveRows = taskLines(liveSection.body, liveSection.start);
-                  if (liveRows.length !== rows.length || liveRows.some((task, i) => task.text !== rows[i].text || task.status !== rows[i].status)) {
-                    throw new Error("Task list has changed");
-                  }
-                  const offset = liveRows[index].statusOffset;
-                  updated = current.slice(0, offset) + status + current.slice(offset + 1);
-                  return updated;
-                });
-                source = updated;
-                row.status = status;
-                updateStyle();
-                if (item) placeTask(item, index);
-                updateCounts();
-              } catch {
-                updateStyle();
-                new Notice("Could not save the task. Refresh and try again.");
-              } finally {
-                saving = false;
-                checkbox.disabled = false;
-              }
-            })();
+            const previousStatus = row.status;
+            row.status = status;
+            updateStyle();
+            if (item) placeTask(item, index);
+            updateCounts();
+            queuedTaskEdits.push({ match, row, index, status, previousStatus, item: item ?? undefined, placeTask });
+            void saveQueuedTaskEdits();
           });
         });
         for (const list of originalLists.reverse()) if (!list.children.length) list.remove();
@@ -444,20 +494,20 @@ class TodayView extends ItemView {
           if (path) { event.preventDefault(); event.stopPropagation(); void this.app.workspace.openLinkText(path, file.path, true); }
         };
       }
-    } catch { if (generation === this.generation) root.createEl("p", { text: "Could not read the selected note." }); }
-    if (generation === this.generation) root.appendChild(timeline);
+    } catch { if (generation === this.generation) { taskArea.empty(); taskArea.createEl("p", { text: "Could not read the selected note." }); } }
   }
 }
 
 export function registerTodayView(
   plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string,
   getTimelineColors: () => TimelineColorOptions, getMediaFolder: MediaFolderSetting, navigation: DashboardNavigation,
-  getShortcuts: () => readonly DashboardShortcut[], saveShortcuts: (icons: DashboardShortcut[]) => Promise<void>
+  getShortcuts: () => readonly DashboardShortcut[],
+  artworkSpeed: ScheduleArtworkSpeedSetting
 ): { open: () => Promise<void>; openScheduler: () => Promise<void>; refresh: () => void } {
   const notes = new NoteTimeline(plugin, getTimelineFolder);
   const calendar = new AppleSchedule(plugin);
   const reminder = new TimelineReminder(plugin, notes, getTimelineColors);
-  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField, getTimelineColors, getMediaFolder, navigation, reminder, getShortcuts, saveShortcuts));
+  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField, getTimelineColors, getMediaFolder, navigation, reminder, getShortcuts, artworkSpeed));
   const open = async (tab?: DashboardTab) => {
     const existing = plugin.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     const leaf = existing ?? plugin.app.workspace.getLeaf(true);

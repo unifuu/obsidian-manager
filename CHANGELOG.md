@@ -2,6 +2,36 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.28
+
+- Restored Traditional Chinese alias filling for games and books, with Hong Kong titles preferred and a toggle under Metadata filling.
+
+- Let long Games and Books titles wrap to two lines above a single row of metadata chips.
+
+- Show the first alias beside Games and Books titles, with a menu for additional aliases and one line of metadata chips.
+
+- Added a DLC filter to the Games dashboard.
+
+- Color media metadata chips by type and use Mindsets-style status indicators in Games and Books.
+
+- Show author chips in book rows, and place plain origin flags before titles in Games and Books.
+
+- Show studio, tracked playtime, and DLC as chips in game rows.
+
+- Show cover thumbnails in Games and Books dashboard rows.
+
+- Sorted Games platform and origin filters by descending note count.
+
+- Moved dashboard configuration into Manager settings, including Dashboard icons, Mindsets folders, and Scheduler artwork speed.
+
+- Improved Dashboard date switching with immediate selection feedback and progressive Timeline rendering while task content loads.
+- Dashboard’s Open daily note button always opens today’s note, and double-clicking a calendar date opens that date’s note.
+- Queued Dashboard task checkbox updates in order so consecutive task checks save without refreshing.
+- Dashboard’s Open daily note shortcut creates a missing note using the configured Daily Notes folder, date format, and template, then opens it.
+- The Add plan picker now uses compact portrait covers, with the horizontal banner only as a fallback.
+- Book and game bars in the Scheduler now use full-bleed artwork with no blur, rolling from the top of the image to the bottom and back at a consistent pace. Each bar's duration is calculated from the image's actual rendered height, and the roll pauses on hover or when reduced motion is preferred.
+- Removed hover tooltip pop-outs from non-button Manager elements while keeping button tooltips available.
+
 ## 0.1.27
 
 - Redesigned Scheduler artwork to use banners with cover fallbacks.

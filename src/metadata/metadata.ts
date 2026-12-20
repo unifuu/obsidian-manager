@@ -1,3 +1,4 @@
+import { preferredTraditionalChineseTitle, publishedTraditionalChineseGameTitle } from "./traditional-chinese";
 import { gameBannerUrl, type GameImage } from "./game-banner";
 import { App, FuzzyMatch, FuzzySuggestModal, Notice, requestUrl, TFile } from "obsidian";
 import { resolveSeriesNoteName, SERIES_OPTIONS_FOLDER } from "./series-reference";
@@ -10,6 +11,7 @@ export interface MetadataSettings {
   accessToken: string;
   tokenExpiresAt: number;
   alwaysAskWhenMultiple: boolean;
+  aliasesInTraditionalChinese: boolean;
 }
 
 export const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
@@ -17,6 +19,7 @@ export const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
   twitchClientSecret: "",
   accessToken: "",
   tokenExpiresAt: 0,
+  aliasesInTraditionalChinese: true,
   alwaysAskWhenMultiple: true
 };
 
@@ -26,6 +29,7 @@ export function normalizeMetadataSettings(source: Partial<MetadataSettings> | nu
     twitchClientSecret: typeof source?.twitchClientSecret === "string" ? source.twitchClientSecret : "",
     accessToken: typeof source?.accessToken === "string" ? source.accessToken : "",
     tokenExpiresAt: Number.isFinite(source?.tokenExpiresAt) ? source!.tokenExpiresAt! : 0,
+    aliasesInTraditionalChinese: source?.aliasesInTraditionalChinese !== false,
     alwaysAskWhenMultiple: source?.alwaysAskWhenMultiple !== false
   };
 }
@@ -271,6 +275,7 @@ export class MetadataFiller {
     } catch (error) {
       console.warn(`Could not find author origin for "${candidate.label}".`, error);
     }
+    await this.addChineseAlias(file, fields, candidate.label, "book");
     await this.applyEmptyFields(file, fields, `Matched "${candidate.label}"`);
   }
 
@@ -319,15 +324,39 @@ export class MetadataFiller {
     return links.length ? [...new Set(links)].join(", ") : undefined;
   }
 
-  private async findWikidataWork(title: string): Promise<string | undefined> {
+  private async addChineseAlias(file: TFile, fields: Record<string, unknown>, title: string, kind: "book" | "game"): Promise<void> {
+    if (!this.getSettings().aliasesInTraditionalChinese || !isEmpty(this.app.metadataCache.getFileCache(file)?.frontmatter?.aliases)) return;
+    try {
+      const id = await this.findWikidataWork(title, kind);
+      let alias: string | undefined;
+      if (id) {
+        const params = new URLSearchParams({
+          action: "wbgetentities", ids: id, props: "labels",
+          languages: "zh-hk|zh-tw|zh-hant|zh", format: "json", origin: "*"
+        });
+        const response = await requestUrl({ url: `https://www.wikidata.org/w/api.php?${params}` });
+        alias = preferredTraditionalChineseTitle((response.json as WikidataEntityResponse).entities?.[id]?.labels);
+      }
+      alias ??= kind === "game" ? publishedTraditionalChineseGameTitle(title) : undefined;
+      if (alias) fields.aliases = [alias];
+    } catch (error) {
+      console.warn(`Could not look up a Traditional Chinese alias for "${title}".`, error);
+      const fallback = kind === "game" ? publishedTraditionalChineseGameTitle(title) : undefined;
+      if (fallback) fields.aliases = [fallback];
+    }
+  }
+
+  private async findWikidataWork(title: string, kind: "book" | "game" = "book"): Promise<string | undefined> {
     const response = await requestUrl({
       url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbsearchentities", search: title, language: "en", uselang: "en", type: "item", limit: "10", format: "json", origin: "*" }).toString()}`,
       method: "GET"
     });
-    const normalized = normalizedTitle(title);
+    const normalize = kind === "game" ? normalizedGameTitle : normalizedTitle;
+    const normalized = normalize(title);
     const exactMatches = ((response.json as WikidataSearchResponse).search ?? [])
-      .filter((candidate) => normalizedTitle(candidate.label ?? "") === normalized);
-    return exactMatches.find((candidate) => /\b(?:novel|book|literary work)\b/i.test(candidate.description ?? ""))?.id
+      .filter((candidate) => normalize(candidate.label ?? "") === normalized);
+    const description = kind === "game" ? /\b(?:video game|expansion|downloadable content)\b/i : /\b(?:novel|book|literary work)\b/i;
+    return exactMatches.find((candidate) => description.test(candidate.description ?? ""))?.id
       ?? exactMatches[0]?.id;
   }
 
@@ -497,6 +526,7 @@ export class MetadataFiller {
       const origin = await this.gameCountryOrigin(country);
       if (origin) fields.origin = origin;
     }
+    await this.addChineseAlias(file, fields, game.name, "game");
     await this.applyEmptyFields(file, fields, `Matched "${game.name}"`);
   }
 

@@ -26,7 +26,8 @@ export class SchedulePicker extends FuzzySuggestModal<SchedulePickerItem> {
     el.addClass("obsidian-eve-progress-plan-row");
     el.setAttribute("title", item.path);
     const coverClass = "obsidian-eve-progress-plan-cover";
-    renderScheduleArtwork(el, coverClass, item.banner, item.cover, undefined, () => {
+    // Portrait cover first; the horizontal banner is only a fallback.
+    renderScheduleArtwork(el, coverClass, item.cover, item.banner, undefined, () => {
       const title = el.querySelector(".manager-schedule-picker-title");
       const placeholder = el.createSpan({ cls: coverClass + " is-missing" });
       if (title) el.insertBefore(placeholder, title);
