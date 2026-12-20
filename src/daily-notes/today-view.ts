@@ -1,16 +1,33 @@
+import { bindLatestReminderRow } from "../timeline/timeline-reminder-row";
+import { FocusReviewModal } from "../timeline/focus-review";
+import { DASHBOARD_SHORTCUTS, DashboardIconsModal, type DashboardShortcut } from "./dashboard-icons";
+import { TimelineReminder } from "../timeline/timeline-reminder";
 import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
-import { NoteTimeline } from "../timeline/note-timeline";
+import { NoteTimeline, type NoteActivity } from "../timeline/note-timeline";
+import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { AppleSchedule } from "../timeline/calendar-timeline";
+import { createScheduleBoardState, ScheduleBoard } from "../schedule/schedule-view";
+import type { MediaFolderSetting } from "../media-library/library-notes";
 import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
 import { isDailyNote } from "./activity";
 import { renderJournalReview } from "./journal-history-view";
 import { renderTimelineStream, shiftStreamDay } from "./stream-view";
-import { findSections, isoWeek, localDay, taskLines } from "./today-model";
+import { findSections, localDay, taskLines } from "./today-model";
+import { addDashboardRibbonIcon, disableDashboardTooltips } from "../shared/dashboard-tooltips";
 
 const VIEW_TYPE = "manager-today";
 let nextTimeOptionsId = 0;
+type DashboardNavigation = {
+  mediaLibrary: () => Promise<void>;
+  devs: () => Promise<void>;
+  mindsets: () => Promise<void>;
+  infras: () => Promise<void>;
+  books: () => Promise<void>;
+  games: () => Promise<void>;
+};
+type DashboardTab = "Today" | "Scheduler" | "Stream" | "Review";
 
 class TodayView extends ItemView {
   private renderScope?: Component;
@@ -21,16 +38,24 @@ class TodayView extends ItemView {
   private sending = false;
   private selectedDay?: Date;
   private streamDay?: Date;
-  private tab: "Today" | "Stream" | "Review" = "Today";
+  private tab: DashboardTab = "Today";
+  private readonly scheduleState = createScheduleBoardState();
   constructor(
     leaf: WorkspaceLeaf, private notes: NoteTimeline, private calendar: AppleSchedule,
-    private getCoverField: () => string
+    private getCoverField: () => string, private getTimelineColors: () => TimelineColorOptions, private getMediaFolder: MediaFolderSetting,
+    private dashboardOpeners: DashboardNavigation, private reminder: TimelineReminder, private getShortcuts: () => readonly DashboardShortcut[],
+    private saveShortcuts: (icons: DashboardShortcut[]) => Promise<void>
   ) { super(leaf); }
   getViewType(): string { return VIEW_TYPE; }
-  getDisplayText(): string { return "Today"; }
-  getIcon(): string { return "calendar-check"; }
+  getDisplayText(): string { return "Dashboard"; }
+  getIcon(): string { return "layout-dashboard"; }
   async onOpen(): Promise<void> { await this.refresh(); }
   async onClose(): Promise<void> { this.clear(); }
+  async openTab(tab: DashboardTab): Promise<void> {
+    this.tab = tab;
+    if (tab === "Today") this.selectedDay = undefined;
+    await this.refresh();
+  }
   onPaneMenu(menu: Menu, source: string): void {
     super.onPaneMenu(menu, source);
     if (source === "more-options") this.addCalendarActions?.(menu);
@@ -42,62 +67,104 @@ class TodayView extends ItemView {
     this.addCalendarActions = undefined;
   }
 
+  private renderScheduler(root: HTMLElement, scope: Component): void {
+    const content = root.createEl("section", { cls: "manager-dashboard-scheduler manager-media-schedule" });
+    scope.addChild(new ScheduleBoard(this.app, content, "all", this.getMediaFolder,
+      this.getCoverField, this.getTimelineColors, this.scheduleState));
+  }
+
+  private reopenReminder(entry: NoteActivity, day: string, button: HTMLButtonElement): void {
+    try {
+      const outcome = this.reminder.reopen();
+      if (outcome === "stopped") {
+        new Notice("The reminder was stopped. Save a new Timeline log to start another.");
+      } else if (outcome === "missing" && entry.detail) {
+        this.reminder.start(entry.detail, day, button, entry.time, entry.path, entry.relatedNotes);
+      }
+    } catch {
+      new Notice("Could not reopen the Timeline Reminder.");
+    }
+  }
+
   async refresh(): Promise<void> {
     this.clear();
     const generation = this.generation;
     const scope = this.renderScope = this.addChild(new Component());
     this.contentEl.empty();
     this.contentEl.addClass("manager-today-view");
-    const root = this.contentEl.createDiv({ cls: "manager-today-page" + (this.tab === "Stream" ? " manager-stream-page" : "") });
+    const root = this.contentEl.createDiv({ cls: "manager-today-page" });
+    scope.register(disableDashboardTooltips(root));
     const now = new Date();
     const selected = (this.tab === "Stream" ? this.streamDay : this.tab === "Today" ? this.selectedDay : undefined) ?? now;
     const day = localDay(selected);
     const isToday = day === localDay(now);
+    const openFocusReview = () => {
+      const modal = new FocusReviewModal(this.app, this.notes, selected, this.getTimelineColors);
+      scope.register(() => { if (modal.containerEl.isConnected) modal.close(); });
+      modal.open();
+    };
     const header = root.createDiv({ cls: "manager-today-header" });
     const title = header.createDiv({ cls: "manager-today-title" });
-    title.createEl("h1", { text: this.tab !== "Today" ? this.tab : isToday ? "Today" : selected.toLocaleDateString("en-US", { weekday: "long" }) });
-    title.createDiv({ cls: "manager-today-muted", text: selected.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + "  ·  Week " + isoWeek(selected) });
+    title.createEl("h1", { text: "Dashboard" });
+    if (this.tab !== "Review" && this.tab !== "Scheduler") {
+      title.createDiv({ cls: "manager-today-muted", text: selected.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) });
+    }
     const actions = header.createDiv({ cls: "manager-today-actions" });
-    const refresh = actions.createEl("button", { attr: { title: "Refresh and return to today", "aria-label": "Refresh and return to today" } });
-    setIcon(refresh, "refresh-cw");
-    refresh.onclick = () => {
-      this.selectedDay = undefined;
-      this.streamDay = undefined;
-      void this.refresh();
-    };
     const matchingNotes = () => this.app.vault.getMarkdownFiles().filter(file =>
       file.basename === day && isDailyNote(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}));
-    const openLabel = `Open daily note for ${day}`;
-    const open = actions.createEl("button", { attr: { title: openLabel, "aria-label": openLabel } });
-    setIcon(open, "calendar-check");
-    open.onclick = () => {
-      const files = matchingNotes();
-      if (files.length !== 1) {
-        new Notice(files.length ? `Multiple daily notes match ${day}.` : `No daily note exists for ${day}.`);
-        return;
-      }
-      void this.app.workspace.getLeaf(true).openFile(files[0]);
-    };
+    for (const id of this.getShortcuts()) {
+      const shortcut = DASHBOARD_SHORTCUTS.find(item => item.id === id);
+      if (!shortcut) continue;
+      const { label, icon } = shortcut;
+      const caption = id === "dailyNote" ? `Open daily note for ${day}` : label;
+      const button = actions.createEl("button", { attr: { title: caption, "aria-label": caption } });
+      setIcon(button, icon);
+      button.onclick = () => {
+        if (id === "refresh") {
+          this.selectedDay = undefined;
+          this.streamDay = undefined;
+          void this.refresh();
+        } else if (id === "dailyNote") {
+          const files = matchingNotes();
+          if (files.length !== 1) {
+            new Notice(files.length ? `Multiple daily notes match ${day}.` : `No daily note exists for ${day}.`);
+            return;
+          }
+          void this.app.workspace.getLeaf(true).openFile(files[0]);
+        } else {
+          void this.dashboardOpeners[id]();
+        }
+      };
+    }
+    const manage = actions.createEl("button", { attr: { type: "button", title: "Manage Dashboard icons", "aria-label": "Manage Dashboard icons" } });
+    setIcon(manage, "settings-2");
+    manage.onclick = () => new DashboardIconsModal(this.app, this.getShortcuts(), this.saveShortcuts).open();
     const nav = root.createDiv({ cls: "manager-today-tabs", attr: { role: "group", "aria-label": "Daily dashboard views" } });
-    for (const name of ["Today", "Stream", "Review"] as const) {
+    for (const name of ["Today", "Scheduler", "Stream", "Review"] as const) {
       const label = name === "Stream" ? "Timeline" : name;
       const button = nav.createEl("button", { text: label, cls: this.tab === name ? "is-active" : "", attr: { title: label, "aria-label": label, "aria-pressed": String(this.tab === name) } });
       button.onclick = () => {
         if (this.tab === name) return;
-        this.tab = name;
-        if (name === "Today") this.selectedDay = undefined;
-        void this.refresh();
+        void this.openTab(name);
       };
     }
+    if (this.tab === "Scheduler") {
+      this.renderScheduler(root, scope);
+      return;
+    }
+    const reminderRow = this.reminder.supported && (this.tab === "Today" || this.tab === "Stream")
+      ? bindLatestReminderRow(scope, this.notes, (entry, day, button) => this.reopenReminder(entry, day, button))
+      : undefined;
     if (this.tab === "Stream") {
       renderTimelineStream(this.app, root, scope, selected, now, this.notes, this.getCoverField, amount => {
         this.streamDay = shiftStreamDay(selected, amount);
         void this.refresh();
-      });
+      }, this.getTimelineColors, reminderRow, openFocusReview);
       return;
     }
-    if (this.tab !== "Today") {
-      await renderJournalReview(this.app, root, scope, () => generation === this.generation);
+    if (this.tab === "Review") {
+      const content = root.createDiv({ cls: "manager-review-content" });
+      await renderJournalReview(this.app, content, scope, () => generation === this.generation);
       return;
     }
     const calendar = root.createDiv({ cls: "manager-today-calendar" });
@@ -129,8 +196,8 @@ class TodayView extends ItemView {
     const canLog = isToday || day < localDay(now);
     let logInput: HTMLTextAreaElement | undefined;
     this.addCalendarActions = renderDailyTimeline(
-      this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField,
-      canLog ? () => logInput?.focus() : undefined
+      this.app, timeline, scope, selected, this.notes, this.calendar, this.getCoverField, this.getTimelineColors,
+      canLog ? () => logInput?.focus() : undefined, openFocusReview, reminderRow
     );
     if (canLog) {
       const composer = root.createDiv({ cls: "manager-today-composer" });
@@ -207,6 +274,13 @@ class TodayView extends ItemView {
         timingButton.disabled = start.disabled = earlier.disabled = later.disabled = true;
         try {
           await this.notes.jot(text, selection);
+          if (this.reminder.supported) {
+            try {
+              this.reminder.start(text, day, input);
+            } catch {
+              new Notice("Log saved. Could not start the Timeline Reminder.");
+            }
+          }
           if (this.draft === input.value) this.draft = "";
           if (generation === this.generation) {
             input.value = "";
@@ -376,18 +450,33 @@ class TodayView extends ItemView {
 }
 
 export function registerTodayView(
-  plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string
-): void {
+  plugin: Plugin, getCoverField: () => string, getTimelineFolder: () => string,
+  getTimelineColors: () => TimelineColorOptions, getMediaFolder: MediaFolderSetting, navigation: DashboardNavigation,
+  getShortcuts: () => readonly DashboardShortcut[], saveShortcuts: (icons: DashboardShortcut[]) => Promise<void>
+): { open: () => Promise<void>; openScheduler: () => Promise<void>; refresh: () => void } {
   const notes = new NoteTimeline(plugin, getTimelineFolder);
   const calendar = new AppleSchedule(plugin);
-  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField));
-  const open = async () => {
+  const reminder = new TimelineReminder(plugin, notes, getTimelineColors);
+  plugin.registerView(VIEW_TYPE, leaf => new TodayView(leaf, notes, calendar, getCoverField, getTimelineColors, getMediaFolder, navigation, reminder, getShortcuts, saveShortcuts));
+  const open = async (tab?: DashboardTab) => {
     const existing = plugin.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     const leaf = existing ?? plugin.app.workspace.getLeaf(true);
     if (!existing) await leaf.setViewState({ type: VIEW_TYPE, active: true });
-    else if (leaf.view instanceof TodayView) await leaf.view.refresh();
+    if (leaf.view instanceof TodayView) {
+      if (tab) await leaf.view.openTab(tab);
+      else if (existing) await leaf.view.refresh();
+    }
     await plugin.app.workspace.revealLeaf(leaf);
   };
-  plugin.addRibbonIcon("calendar-check", "Open Today dashboard", () => void open());
-  plugin.addCommand({ id: "open-today", name: "Open Today dashboard", callback: () => void open() });
+  addDashboardRibbonIcon(plugin, "layout-dashboard", "Open dashboard", () => void open());
+  plugin.addCommand({ id: "open-today", name: "Open Dashboard", callback: () => void open() });
+  return {
+    open: () => open(),
+    openScheduler: () => open("Scheduler"),
+    refresh: () => {
+      for (const leaf of plugin.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        if (leaf.view instanceof TodayView) void leaf.view.refresh();
+      }
+    }
+  };
 }

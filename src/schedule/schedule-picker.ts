@@ -1,7 +1,14 @@
 import { App, FuzzyMatch, FuzzySuggestModal } from "obsidian";
-import type { LibraryItem } from "../media-library/library-model";
 
-export type SchedulePickerItem = LibraryItem & { cover: string | null };
+import { renderScheduleArtwork } from "./schedule-artwork";
+
+export interface SchedulePickerItem {
+  path: string;
+  title: string;
+  aliases: string[];
+  cover: string | null;
+  banner: string | null;
+}
 
 export class SchedulePicker extends FuzzySuggestModal<SchedulePickerItem> {
   constructor(app: App, private items: SchedulePickerItem[], private choose: (item: SchedulePickerItem) => void) {
@@ -19,12 +26,11 @@ export class SchedulePicker extends FuzzySuggestModal<SchedulePickerItem> {
     el.addClass("obsidian-eve-progress-plan-row");
     el.setAttribute("title", item.path);
     const coverClass = "obsidian-eve-progress-plan-cover";
-    if (item.cover) {
-      const image = el.createEl("img", { cls: coverClass, attr: { src: item.cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
-      image.onerror = () => image.replaceWith(el.createSpan({ cls: coverClass + " is-missing" }));
-    } else {
-      el.createSpan({ cls: coverClass + " is-missing" });
-    }
+    renderScheduleArtwork(el, coverClass, item.banner, item.cover, undefined, () => {
+      const title = el.querySelector(".manager-schedule-picker-title");
+      const placeholder = el.createSpan({ cls: coverClass + " is-missing" });
+      if (title) el.insertBefore(placeholder, title);
+    });
     el.createSpan({ text: item.title, cls: "manager-schedule-picker-title" });
   }
 

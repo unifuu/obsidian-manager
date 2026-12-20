@@ -2,6 +2,38 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.27
+
+- Redesigned Scheduler artwork to use banners with cover fallbacks.
+- Added landscape game banners to Metadata Filler using IGDB artwork or screenshots.
+- Redesigned Timeline Focus review with clearer period controls, summary metrics, stacked charts, and activity rankings.
+- Made the count-up reminder open automatically from today’s latest Timeline log at startup and added a timer shortcut to reopen it.
+- Added a stacked time breakdown to Focus review using Timeline colors.
+- Smoothed the count-up reminder’s resize and timer transitions.
+- Added Focus review to Timeline with day, week, month, and year activity rankings. Dashboard Review opens Journal history and includes today.
+- Redesigned Infras with pinned resources, Bases and Templates previews, and folder tabs.
+- Added collapsible Platforms and Origins filters in the Games sidebar.
+- Added separate Books and Games dashboards, with category or platform filters, aliases, and progress, schedule, and metadata actions.
+- Added a Dashboard menu to show, hide, and reorder header icons. Infras is hidden by default.
+- Added an Infras dashboard with folder browsing, search, and a configurable root that follows renames and moves.
+- Added clickable Mindsets tags and missing-path warnings with folder and template replacement pickers.
+- Added a compact macOS count-up reminder that starts automatically after saving a Dashboard Timeline log.
+- Restored the Dashboard and other Manager view names in the ribbon menu.
+- Centralized folder settings under Vault folders and recognized emoji-prefixed Dev and Game templates.
+- Limited Mindsets status controls to Active and Done, with a checkmark for Done.
+- Restored folder-based Timeline emoji, folder colors, and their settings page.
+- Added a Mindsets dashboard with folder browsing, search, status filters and updates, and note creation.
+- Added dashboard controls to choose which Mindsets folders are shown and available for note creation.
+- Emphasized tags and removed the note type from Mindsets note rows.
+- Replaced the Mindsets folder sidebar with top tabs with icons and names, added an All tab and a status filter, enabled two-way note links through the `related` property.
+- Redesigned the Timeline entry editor with labeled activity and time sections, clearer time controls, and text action buttons.
+- Renamed the Today view to Dashboard, added compact Media Library and Devs header buttons, and added scheduling in the main Dashboard and standalone Games and Books dashboards.
+- Framed multiline Timeline logs so an entry with more than one line appears as a single block.
+- Aligned each multiline frame's top edge with its timestamp and reduced the size of Chinese, Japanese, and Korean text.
+- Removed automatic `aliases` property filling and the Traditional Chinese aliases setting. Existing aliases remain unchanged.
+- Removed Anime and Movies from Metadata Filler, Progress Tracker, Library, Daily Note Planner, Scheduler, and Schedule settings. Removed the bundled Anime attachment rule.
+- Displayed aliases beneath Devs note titles automatically and removed the Aliases toggle and alias search.
+
 ## 0.1.26
 
 - Prefilled the timeline edit field with the entry text and removed the separate Link note control from the editor.

@@ -6,6 +6,7 @@ import { addRelatedNote, devSearchMatcher, metadataEntries, metadataValues, SEAR
 import { checkParentChain, setNoteParent, TreeRow, treeRows, visibleTreeRows } from "./note-tree";
 import { DevsProperty, PropertySnapshot, propertySnapshot, restoreProperty, sameProperty } from "./note-undo";
 import { attachRelatedLines, RelatedLineRow } from "./related-lines";
+import { addDashboardRibbonIcon, disableDashboardTooltips } from "../shared/dashboard-tooltips";
 
 const VIEW_TYPE = "manager-devs";
 const ICON = "code-2";
@@ -66,46 +67,30 @@ class DevsView extends ItemView {
   private undoButton!: HTMLButtonElement;
   private add!: HTMLButtonElement;
 
-  constructor(leaf: WorkspaceLeaf, private showAliases: () => boolean, private saveShowAliases: (show: boolean) => Promise<void>) {
+  constructor(leaf: WorkspaceLeaf) {
     super(leaf);
   }
 
   getViewType(): string { return VIEW_TYPE; }
-  getDisplayText(): string { return "Devs dashboard"; }
+  getDisplayText(): string { return "Devs"; }
   getIcon(): string { return ICON; }
 
   async onOpen(): Promise<void> {
     this.contentEl.addClass("manager-devs");
+    this.register(disableDashboardTooltips(this.contentEl));
     const board = this.contentEl.createDiv({ cls: "manager-today-page" });
     const header = board.createDiv({ cls: "manager-today-header manager-devs-header" });
     header.createEl("h1", { text: "Devs" });
     const actions = header.createDiv({ cls: "manager-today-actions" });
-    const aliases = actions.createEl("button", {
-      cls: "manager-devs-aliases-toggle", text: "Aliases",
-      attr: { type: "button", "aria-pressed": String(this.showAliases()) }
-    });
-    aliases.onclick = async () => {
-      if (aliases.disabled) return;
-      aliases.disabled = true;
-      try {
-        const show = !this.showAliases();
-        await this.saveShowAliases(show);
-        aliases.setAttribute("aria-pressed", String(show));
-        this.renderList();
-      } catch {
-        new Notice("Could not save the Devs alias setting.");
-      } finally {
-        aliases.disabled = false;
-      }
-    };
     this.undoButton = actions.createEl("button", {
-      text: "Undo", attr: { type: "button", "aria-label": "Undo last Devs edit" }
+      attr: { type: "button", title: "Undo last Devs edit", "aria-label": "Undo last Devs edit" }
     });
+    setIcon(this.undoButton, "undo-2");
     this.undoButton.disabled = true;
     this.undoButton.onclick = () => void this.undoLastEdit();
-    this.add = actions.createEl("button", { cls: "manager-devs-add", attr: { type: "button" } });
+    this.add = actions.createEl("button", { cls: "manager-devs-add", attr: { type: "button", "aria-label": "New note" } });
     setIcon(this.add.createSpan({ attr: { "aria-hidden": "true" } }), "plus");
-    this.add.createSpan({ text: "New note" });
+    this.add.createEl("span", { cls: "manager-devs-add-label", text: "New note" });
     this.add.onclick = () => this.openNewNote();
 
     const layout = board.createDiv({ cls: "manager-devs-layout" });
@@ -257,7 +242,7 @@ class DevsView extends ItemView {
       return {
         file, categories, searchable,
         categoryValues: metadataValues(props.category),
-        aliases: metadataValues(props.aliases),
+        aliases: metadataValues(props.aliases).map(alias => alias.trim()),
         related: metadataValues(props.related),
         parentPath: this.resolveParent(props.parent, file)?.path
       };
@@ -408,8 +393,8 @@ class DevsView extends ItemView {
       if ((nameCounts.get(note.file.basename) ?? 0) > 1) {
         heading.createSpan({ cls: "manager-devs-muted", text: noteFolders(note.file).join("/") || "Devs" });
       }
-      if (this.showAliases() && note.aliases.length) {
-        identity.createSpan({ cls: "manager-devs-muted", text: note.aliases.map(alias => alias.trim()).join(" · ") });
+      if (note.aliases.length) {
+        identity.createSpan({ cls: "manager-devs-muted manager-devs-note-aliases", text: note.aliases.join(" · ") });
       }
       this.bindNoteActions(row, note);
       const relatedPaths = new Set<string>();
@@ -747,8 +732,8 @@ class DevsView extends ItemView {
   }
 }
 
-export function registerDevsView(plugin: Plugin, showAliases: () => boolean, saveShowAliases: (show: boolean) => Promise<void>): void {
-  plugin.registerView(VIEW_TYPE, leaf => new DevsView(leaf, showAliases, saveShowAliases));
+export function registerDevsView(plugin: Plugin): () => Promise<void> {
+  plugin.registerView(VIEW_TYPE, leaf => new DevsView(leaf));
   const openDashboard = async () => {
     const workspace = plugin.app.workspace;
     const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];
@@ -756,9 +741,10 @@ export function registerDevsView(plugin: Plugin, showAliases: () => boolean, sav
     if (!existing) await leaf.setViewState({ type: VIEW_TYPE, active: true });
     await workspace.revealLeaf(leaf);
   };
-  plugin.addRibbonIcon(ICON, "Open Devs dashboard", () => void openDashboard());
+  addDashboardRibbonIcon(plugin, ICON, "Open devs", () => void openDashboard());
   plugin.addCommand({
-    id: "open-devs-dashboard", name: "Open Devs dashboard", icon: ICON,
+    id: "open-devs-dashboard", name: "Open Devs", icon: ICON,
     callback: openDashboard
   });
+  return openDashboard;
 }

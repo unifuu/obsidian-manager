@@ -1,6 +1,8 @@
+import type { TimelineReminderRow } from "../timeline/timeline-reminder-row";
 import { App, Component, setIcon } from "obsidian";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
 import { NoteTimeline } from "../timeline/note-timeline";
+import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { localDay } from "./today-model";
 
 /** Move by local calendar dates, including across month and DST boundaries. */
@@ -14,7 +16,8 @@ const DAYS_PER_BATCH = 7;
 
 export function renderTimelineStream(
   app: App, root: HTMLElement, scope: Component, latest: Date, today: Date,
-  notes: NoteTimeline, getCoverField: () => string, shift: (days: number) => void
+  notes: NoteTimeline, getCoverField: () => string, shift: (days: number) => void,
+  getTimelineColors?: () => TimelineColorOptions, reminder?: TimelineReminderRow, openFocusReview?: () => void
 ): void {
   let earliest = shiftStreamDay(latest, 1 - DAYS_PER_BATCH);
   const todayKey = localDay(today);
@@ -23,15 +26,26 @@ export function renderTimelineStream(
     [todayKey, "Today"],
     [localDay(shiftStreamDay(today, 1)), "Tomorrow"]
   ]);
-  const navigation = root.createDiv({ cls: "manager-stream-navigation" });
+  const toolbar = root.createDiv({ cls: "manager-stream-navigation manager-today-section-header" });
+  const title = toolbar.createEl("h2", { cls: "manager-dashboard-heading" });
+  setIcon(title.createSpan({ cls: "manager-dashboard-heading-icon", attr: { "aria-hidden": "true" } }), "history");
+  title.createSpan({ text: "Timeline" });
+  const actions = toolbar.createDiv({ cls: "manager-stream-actions manager-today-actions" });
+  if (openFocusReview) {
+    actions.createEl("button", { text: "Focus review", attr: { type: "button" } }).onclick = openFocusReview;
+  }
+  const navigation = actions.createDiv({ cls: "manager-stream-day-controls", attr: { role: "group", "aria-label": "Navigate timeline days" } });
   const arrow = (amount: number, title: string, icon: string) => {
     const button = navigation.createEl("button", {
-      cls: "manager-today-calendar-arrow", attr: { title, "aria-label": title }
+      cls: "manager-today-calendar-arrow", attr: { type: "button", title, "aria-label": title }
     });
     setIcon(button, icon);
     button.onclick = () => shift(amount);
   };
   arrow(-1, "Previous day", "chevron-left");
+  navigation.createSpan({
+    cls: "manager-stream-date", text: latest.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  });
   arrow(1, "Next day", "chevron-right");
 
   const columns = root.createDiv({ cls: "manager-stream-columns", attr: { role: "region", "aria-label": "Scrollable daily timelines", tabindex: "0" } });
@@ -45,10 +59,10 @@ export function renderTimelineStream(
     });
     const header = column.createDiv({ cls: "manager-stream-day-header" });
     header.createEl("h2", { text: name });
-    header.createSpan({ cls: "manager-today-muted", text: day.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) });
+    header.createSpan({ cls: "manager-today-muted", text: day.toLocaleDateString("en-US", { month: "short", day: "numeric" }) });
     // Stream uses the saved timeline for each date. Do not fetch Calendar or write
     // schedule snapshots simply because the comparison is opened or shifted.
-    renderDailyTimeline(app, column, scope, day, notes, null, getCoverField);
+    renderDailyTimeline(app, column, scope, day, notes, null, getCoverField, getTimelineColors, undefined, undefined, reminder);
     return column;
   };
   for (let offset = 0; offset < DAYS_PER_BATCH; offset++) {

@@ -1,4 +1,6 @@
-import { App, TFile } from "obsidian";
+import { latestTimelineLog } from "./latest-timeline-log";
+import { localDay } from "../daily-notes/today-model";
+import { App, TFile, TFolder } from "obsidian";
 import type { CalendarItem } from "./calendar-timeline";
 import type { NoteActivity } from "./note-timeline";
 import { deleteTimelineRow, editTimelineRow, parseTimelineRows } from "./timeline-markdown";
@@ -33,6 +35,46 @@ export class TimelineNotes {
   async read(day: string): Promise<NoteActivity[]> {
     const file = this.app.vault.getAbstractFileByPath(this.monthlyPath(day));
     return file instanceof TFile ? parseTimelineRows(monthDayBody(await this.app.vault.read(file), day), day) : [];
+  }
+  async latestLog(now: Date): Promise<NoteActivity | undefined> {
+    const folder = this.app.vault.getAbstractFileByPath(this.folder);
+    if (!(folder instanceof TFolder)) return;
+    const today = localDay(now);
+    const files = folder.children.filter((file): file is TFile =>
+      file instanceof TFile && !!this.monthForPath(file.path) && file.path <= this.monthlyPath(today))
+      .sort((a, b) => b.path.localeCompare(a.path));
+    for (const file of files) {
+      const source = await this.app.vault.cachedRead(file);
+      const month = this.monthForPath(file.path);
+      const days = [...monthlyDays(source)].sort(([a], [b]) => b.localeCompare(a));
+      for (const [day, range] of days) {
+        if (day > today || day.slice(0, 7) !== month) continue;
+        const latest = latestTimelineLog(parseTimelineRows(source.slice(range.start, range.end), day), now.getTime());
+        if (latest) return latest;
+      }
+    }
+  }
+
+  async readRange(start: string, end: string): Promise<NoteActivity[]> {
+    const month = new Date(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1, 1);
+    const paths: string[] = [];
+    for (;;) {
+      const day = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-01`;
+      if (day >= end) break;
+      paths.push(this.monthlyPath(day));
+      month.setMonth(month.getMonth() + 1);
+    }
+    const batches = await Promise.all(paths.map(async path => {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) return [];
+      const source = await this.app.vault.cachedRead(file);
+      const entries: NoteActivity[] = [];
+      for (const [day, range] of monthlyDays(source)) {
+        if (day >= start && day < end) entries.push(...parseTimelineRows(source.slice(range.start, range.end), day));
+      }
+      return entries;
+    }));
+    return batches.flat();
   }
   async edit(day: string, item: NoteActivity, title: string, timing: { time: number }, relatedNotes?: readonly string[]): Promise<void> {
     const vault = this.app.vault;

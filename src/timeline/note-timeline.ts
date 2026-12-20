@@ -133,6 +133,14 @@ export class NoteTimeline {
     await this.pending;
     return this.markdown.read(day);
   }
+  async latestLog(): Promise<NoteActivity | undefined> {
+    await this.pending;
+    return this.markdown.latestLog(new Date());
+  }
+  async readRange(start: string, end: string): Promise<NoteActivity[]> {
+    await this.pending;
+    return this.markdown.readRange(start, end);
+  }
   async editTasks(file: TFile, transform: (source: string) => string): Promise<void> {
     if (this.dashboardEdits.has(file)) throw new Error("Task edit already in progress");
     this.dashboardEdits.add(file);

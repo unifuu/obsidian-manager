@@ -1,4 +1,4 @@
-export const SEARCHABLE_FIELDS = ["category", "aliases", "tags", "related"] as const;
+export const SEARCHABLE_FIELDS = ["category", "tags", "related"] as const;
 
 export function devSearchMatcher(query: string): (searchable: string) => boolean {
   const alternatives = query.toLocaleLowerCase().split(/[,，]/)

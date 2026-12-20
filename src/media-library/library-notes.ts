@@ -5,8 +5,6 @@ export type MediaFolderSetting = (kind: MediaKind) => string;
 
 export const CATEGORIES = {
   game: { label: "Games", singular: "game", icon: "gamepad-2", active: "Playing", defaultFolder: "Games", alternatives: [] },
-  movie: { label: "Movies", singular: "movie", icon: "film", active: "Watching", defaultFolder: "Movies", alternatives: ["🎬 Movies"] },
-  anime: { label: "Anime", singular: "anime", icon: "tv", active: "Watching", defaultFolder: "Animes", alternatives: ["📺 Animes", "Anime", "📺 Anime"] },
   book: { label: "Books", singular: "book", icon: "book-open", active: "Reading", defaultFolder: "Books", alternatives: ["📚 Books"] }
 } as const;
 

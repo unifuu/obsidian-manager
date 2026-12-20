@@ -6,14 +6,12 @@ import { combinedPlaytime, formatHours } from "./library-model";
 import { parseNintendoImport } from "./nintendo";
 import { PlayStationProvider } from "./playstation";
 import { SteamProvider } from "./steam";
-import { addVaultFolderSuggest } from "../settings/settings-input-suggest";
+import { addVaultFolderSuggest, addVaultTemplateSetting } from "../settings/settings-input-suggest";
 import { coverUrl } from "./library-notes";
 
 export interface GameLibrarySettings {
   psnGameFolder: string;
   gameTemplatePath: string;
-  movieLibraryFolder: string;
-  animeLibraryFolder: string;
   bookLibraryFolder: string;
   psnNpssoSecretId: string;
   psnClientSecretId: string;
@@ -25,8 +23,6 @@ export interface GameLibrarySettings {
 export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
   psnGameFolder: "Games",
   gameTemplatePath: "",
-  movieLibraryFolder: "Movies",
-  animeLibraryFolder: "Animes",
   bookLibraryFolder: "Books",
   psnNpssoSecretId: "",
   psnClientSecretId: "",
@@ -40,7 +36,7 @@ export function normalizeGameLibrarySettings(input: Partial<GameLibrarySettings>
   const links = input.nintendoNoteLinks && typeof input.nintendoNoteLinks === "object" && !Array.isArray(input.nintendoNoteLinks)
     ? Object.fromEntries(Object.entries(input.nintendoNoteLinks).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1].trim()).map(([id, path]) => [id, path.trim()]))
     : {};
-  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", ""), nintendoNoteLinks: links };
+  return { bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", ""), nintendoNoteLinks: links };
 }
 
 function supported(app: App): boolean {
@@ -101,12 +97,12 @@ export function renderMediaLibraryFolderSettings(container: HTMLElement, app: Ap
       addVaultFolderSuggest(app, text, value => void update(value));
     });
   new Setting(container).setName("Game note template")
-    .setDesc("Vault-relative Markdown template for Create note. Leave blank to find Game.md or 📇 Game.md in the Obsidian Templates folder.")
-    .addText(text => text.setPlaceholder("Templates/Game.md").setValue(settings.gameTemplatePath).onChange(async value => {
-      settings.gameTemplatePath = value.trim();
+    .setDesc("Vault-relative Markdown template for Create note. Leave blank to find 🎮 Game.md, 📇 Game.md, or Game.md in the Obsidian Templates folder.")
+    .addText(text => addVaultTemplateSetting(app, text, settings.gameTemplatePath, async value => {
+      settings.gameTemplatePath = value;
       await save();
-    }));
-  for (const [key, name] of [["movieLibraryFolder", "Movie"], ["animeLibraryFolder", "Anime"], ["bookLibraryFolder", "Book"]] as const) {
+    }, () => gameTemplate(app, "")));
+  for (const [key, name] of [["bookLibraryFolder", "Book"]] as const) {
     new Setting(container).setName(`${name} notes folder`).setDesc("Vault-relative folder, including subfolders. The library also recognizes the conventional emoji-prefixed folder when the default folder is missing.")
       .addText((text) => {
         const update = async (value: string) => { settings[key] = value.trim(); await save(); };
@@ -158,14 +154,14 @@ async function gameTemplate(app: App, configuredPath: string): Promise<TFile> {
     if (await app.vault.adapter.exists(configPath)) {
       const { folder } = JSON.parse(await app.vault.adapter.read(configPath));
       if (typeof folder === "string") {
-        for (const name of ["📇 Game.md", "Game.md"]) {
+        for (const name of ["🎮 Game.md", "📇 Game.md", "Game.md"]) {
           const file = app.vault.getAbstractFileByPath(normalizePath(folder ? `${folder}/${name}` : name));
           if (file instanceof TFile) return file;
         }
       }
     }
   }
-  throw new Error("Game template not found. Set Game note template under Manager → Media Library → Media folders.");
+  throw new Error("Game template not found. Set Game note template under Manager → Vault folders.");
 }
 
 function hasGameTitle(game: PsnGame, notes: GameNote[]): boolean {

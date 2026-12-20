@@ -1,3 +1,5 @@
+import { latestTimelineLog } from "./latest-timeline-log";
+import type { TimelineReminderRow } from "./timeline-reminder-row";
 import { timelineActivityNotePath, timelineNoteColor } from "./timeline-cover";
 import { App, Component, Menu, Notice, Modal, setIcon } from "obsidian";
 import { renderTimelineTitle } from "./timeline-title";
@@ -5,13 +7,14 @@ import { AppleSchedule } from "./calendar-timeline";
 import { NoteActivity, NoteTimeline } from "./note-timeline";
 import { formatMinutes, resolveJottingTime, shiftJottingTime } from "./jotting-time";
 import { attachJottingLinks } from "../daily-notes/jotting-links";
+import type { TimelineColorOptions } from "./folder-colors";
 import { localDay } from "../daily-notes/today-model";
 import { activityDurations, activityNoteTotals, formatActivityDuration } from "./activity-duration";
 
 export function renderDailyTimeline(
   app: App, root: HTMLElement, scope: Component, selected: Date, notes: NoteTimeline, calendar: AppleSchedule | null,
-  getCoverField: () => string = () => "cover",
-  createLog?: () => void
+  getCoverField: () => string = () => "cover", getTimelineColors: () => TimelineColorOptions = () => ({ folder: "", rules: [] }),
+  createLog?: () => void, openFocusReview?: () => void, reminder?: TimelineReminderRow
 ): ((menu: Menu) => void) | undefined {
   const start = new Date(selected);
   start.setHours(0, 0, 0, 0);
@@ -24,13 +27,19 @@ export function renderDailyTimeline(
     const title = bar.createEl("h2", { cls: "manager-dashboard-heading" });
     setIcon(title.createSpan({ cls: "manager-dashboard-heading-icon" }), "history");
     title.createSpan({ text: "Timeline" });
-    if (createLog) {
+    if (createLog || openFocusReview) {
       const actions = bar.createDiv({ cls: "manager-today-actions" });
-      const button = actions.createEl("button", {
-        attr: { type: "button", title: "Create a log", "aria-label": "Create a log" }
-      });
-      setIcon(button, "notebook-pen");
-      button.onclick = createLog;
+      if (openFocusReview) {
+        const review = actions.createEl("button", { text: "Focus review", attr: { type: "button" } });
+        review.onclick = openFocusReview;
+      }
+      if (createLog) {
+        const button = actions.createEl("button", {
+          attr: { type: "button", title: "Create a log", "aria-label": "Create a log" }
+        });
+        setIcon(button, "notebook-pen");
+        button.onclick = createLog;
+      }
     }
   }
   const message = calendar ? section.createDiv({ cls: "manager-today-muted", attr: { role: "status" } }) : undefined;
@@ -65,15 +74,18 @@ export function renderDailyTimeline(
     intervals.length = 0;
     list.empty();
     const sourcePath = notes.monthlyPath(day);
+    const { folder, rules } = getTimelineColors();
     const rows = activity.map(item => ({ entry: item, at: item.time, allDay: !!item.allDay, time: item.allDay ? "All day" : clock(item.time), label: item.label ?? item.kind, title: item.detail ?? item.display ?? item.path, path: item.path }))
       .sort((a, b) => b.at - a.at);
+    const reminderLog = reminder ? latestTimelineLog(activity) : undefined;
     const durations = activityDurations(rows.filter(item => !item.allDay).map(item => item.at));
     const notesByStart = new Map<number, Set<string | null>>();
     let previous: { at: number; time: HTMLElement; stamp: HTMLElement } | undefined;
     for (const item of rows) {
-      const color = timelineNoteColor(app, item.title, item.path, sourcePath, item.entry.relatedNotes);
+      const color = timelineNoteColor(app, item.title, item.path, sourcePath, item.entry.relatedNotes, rules, folder);
+      const multiline = /[\r\n]/.test(item.title);
       const row = list.createDiv({
-        cls: "manager-history-stream-row" + (color ? " manager-timeline-note-color" : ""),
+        cls: "manager-history-stream-row" + (color ? " manager-timeline-note-color" : "") + (multiline ? " manager-timeline-multiline" : ""),
         attr: color ? { style: "--manager-timeline-note-color: " + color } : undefined
       });
       const time = row.createDiv({ cls: "manager-history-time" });
@@ -100,36 +112,39 @@ export function renderDailyTimeline(
         body.addClass("manager-timeline-editable");
         const editEntry = () => {
           const modal = new Modal(app);
+          modal.modalEl.addClass("manager-timeline-edit-modal");
           modal.titleEl.setText("Edit timeline entry");
-          const titleBox = modal.contentEl.createDiv({ cls: "manager-timeline-edit-title-box" });
+          const content = modal.contentEl;
+          content.addClass("manager-timeline-edit-content");
+          const titleField = content.createDiv({ cls: "manager-timeline-edit-field" });
+          titleField.createEl("label", { text: "Activity", attr: { for: "manager-timeline-edit-title" } });
+          const titleBox = titleField.createDiv({ cls: "manager-timeline-edit-title-box" });
           const initialTitle = item.entry.detail ?? item.title;
           const title = item.entry.kind === "Logged"
-            ? titleBox.createEl("textarea", { attr: { rows: "3", "aria-label": "Activity title" } })
-            : titleBox.createEl("input", { type: "text", attr: { "aria-label": "Activity title" } });
+            ? titleBox.createEl("textarea", { attr: { id: "manager-timeline-edit-title", rows: "4" } })
+            : titleBox.createEl("input", { type: "text", attr: { id: "manager-timeline-edit-title" } });
           title.value = initialTitle;
           title.addClass("manager-timeline-edit-title");
           const editorScope = scope.addChild(new Component());
           modal.onClose = () => scope.removeChild(editorScope);
           attachJottingLinks(app, editorScope, title, titleBox, sourcePath, getCoverField);
-          const times = modal.contentEl.createDiv({ cls: "manager-jotting-time" });
-          const field = (label: string, value: string) => {
-            const group = times.createEl("label", { cls: "manager-jotting-time-field" });
-            group.createSpan({ text: label });
-            return group.createEl("input", { type: "text", value, attr: { placeholder: "HH:mm" } });
-          };
-          const start = field("Start (24-hour)", clock(item.entry.time));
+          const times = content.createDiv({ cls: "manager-timeline-edit-time" });
+          const timeField = times.createDiv({ cls: "manager-timeline-edit-time-field" });
+          timeField.createEl("label", { text: "Start time", attr: { for: "manager-timeline-edit-start" } });
+          const timeControls = timeField.createDiv({ cls: "manager-timeline-edit-time-controls" });
+          const start = timeControls.createEl("input", { type: "text", value: clock(item.entry.time), attr: { id: "manager-timeline-edit-start", placeholder: "HH:mm", inputmode: "numeric", "aria-label": "Start time in 24-hour format" } });
           const shiftTime = (amount: number) => {
             start.value = shiftJottingTime(start.value, amount, clock(item.entry.time));
           };
-          const earlier = times.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes earlier", "aria-label": "30 minutes earlier" } });
+          const earlier = timeControls.createEl("button", { cls: "manager-timeline-edit-time-step", attr: { type: "button", title: "30 minutes earlier", "aria-label": "30 minutes earlier" } });
           setIcon(earlier, "minus");
           earlier.onclick = () => shiftTime(-30);
-          const later = times.createEl("button", { cls: "manager-jotting-time-step", attr: { title: "30 minutes later", "aria-label": "30 minutes later" } });
+          const later = timeControls.createEl("button", { cls: "manager-timeline-edit-time-step", attr: { type: "button", title: "30 minutes later", "aria-label": "30 minutes later" } });
           setIcon(later, "plus");
           later.onclick = () => shiftTime(30);
-          const actions = modal.contentEl.createDiv({ cls: "manager-today-actions" });
+          const actions = content.createDiv({ cls: "manager-timeline-edit-actions" });
           if (item.entry.kind === "Logged") {
-            const remove = actions.createEl("button", { attr: { title: "Delete log entry", "aria-label": "Delete log entry" } });
+            const remove = actions.createEl("button", { cls: "manager-timeline-edit-delete", attr: { type: "button", title: "Delete log entry", "aria-label": "Delete log entry" } });
             setIcon(remove, "trash-2");
             remove.onclick = async () => {
               remove.disabled = true;
@@ -143,11 +158,9 @@ export function renderDailyTimeline(
               }
             };
           }
-          const cancel = actions.createEl("button", { attr: { title: "Cancel", "aria-label": "Cancel" } });
-          setIcon(cancel, "x");
+          const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
           cancel.onclick = () => modal.close();
-          const save = actions.createEl("button", { cls: "mod-cta", attr: { title: "Save", "aria-label": "Save" } });
-          setIcon(save, "check");
+          const save = actions.createEl("button", { cls: "mod-cta", text: "Save", attr: { type: "button" } });
           save.onclick = async () => {
             save.disabled = true;
             title.disabled = true;
@@ -171,11 +184,19 @@ export function renderDailyTimeline(
         };
         addEditDot("manager-timeline-dot", "Edit timeline entry");
       }
-      body.createSpan({ cls: "manager-timeline-kind manager-today-muted", text: item.label });
-      renderTimelineTitle(app, body, item.title, item.path, item.path || sourcePath);
+      const text = multiline ? body.createDiv({ cls: "manager-timeline-block" }) : body;
+      text.createSpan({ cls: "manager-timeline-kind manager-today-muted", text: item.label });
+      renderTimelineTitle(app, text, item.title, item.path, item.path || sourcePath, rules);
+      if (reminder && item.entry === reminderLog) {
+        const button = text.createEl("button", {
+          cls: "manager-timeline-reopen-reminder", attr: { type: "button", "aria-label": "Reopen Timeline Reminder", title: "Reopen Timeline Reminder" }
+        });
+        setIcon(button, "timer");
+        reminder.bind(day, item.entry, button);
+      }
       if (item.entry.relatedNotes?.length) {
         const related = body.createDiv({ cls: "manager-timeline-related-notes", attr: { role: "group", "aria-label": "Related notes" } });
-        for (const link of item.entry.relatedNotes) renderTimelineTitle(app, related, `[[${link}]]`, "", sourcePath);
+        for (const link of item.entry.relatedNotes) renderTimelineTitle(app, related, `[[${link}]]`, "", sourcePath, rules);
       }
     }
     if (!rows.length) list.createEl("p", { cls: "manager-today-muted", text: "No activity for this day yet." });
@@ -186,9 +207,9 @@ export function renderDailyTimeline(
       const row = totalsBody.createEl("tr");
       const label = row.createEl("th", { attr: { scope: "row" } });
       if (path) {
-        const color = timelineNoteColor(app, "", path, sourcePath);
+        const color = timelineNoteColor(app, "", path, sourcePath, [], rules, folder);
         if (color) row.setAttribute("style", `--manager-timeline-note-color: ${color}`);
-        renderTimelineTitle(app, label, path.split("/").pop()!.replace(/\.md$/i, ""), path, sourcePath);
+        renderTimelineTitle(app, label, path.split("/").pop()!.replace(/\.md$/i, ""), path, sourcePath, rules);
       } else {
         label.setText(path === null ? "Unlinked activities" : "Simultaneous activities");
       }

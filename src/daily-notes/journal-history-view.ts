@@ -10,13 +10,18 @@ export async function renderJournalReview(
 ): Promise<void> {
   const today = localDay(new Date());
   const files = app.vault.getMarkdownFiles().filter(file => journalDate(file.basename) && file.basename <= today
-    && file.basename < today
     && isDailyNote(app.metadataCache.getFileCache(file)?.frontmatter ?? {}))
     .sort((a, b) => compareJournalNames(a.basename, b.basename) || a.path.localeCompare(b.path));
+  const heading = root.createDiv({ cls: "manager-review-journal-heading" });
+  heading.createEl("h3", { text: "Journal history" });
+  heading.createSpan({ cls: "manager-today-muted", text: `${files.length} ${files.length === 1 ? "day" : "days"}` });
+  if (!files.length) {
+    root.createEl("p", { cls: "manager-today-muted", text: "No daily notes through today. Journal history uses dated notes (YYYY-MM-DD) with type [[🗓️]].", attr: { role: "status" } });
+    return;
+  }
   const list = root.createDiv({ cls: "manager-history-list" });
   const status = root.createDiv({ cls: "manager-today-muted", attr: { role: "status" } });
-  const more = root.createEl("button", { cls: "manager-history-more", attr: { title: "Load older days", "aria-label": "Load older days" } });
-  setIcon(more, "chevrons-down");
+  const more = root.createEl("button", { cls: "manager-history-more", text: "Load older days", attr: { title: "Load older days", "aria-label": "Load older days" } });
   let index = 0;
   let shown = 0;
   let loading = false;
@@ -98,8 +103,8 @@ export async function renderJournalReview(
     loading = false;
     more.disabled = false;
     more.hidden = index >= files.length;
-    status.setText(index < files.length ? shown + " matching days · " + index + " of " + files.length + " notes checked"
-      : shown ? shown + " matching days" : "No matching entries found.");
+    status.setText(index < files.length ? shown + " of " + files.length + " days shown"
+      : shown ? shown + (shown === 1 ? " day shown" : " days shown") : "No matching entries found.");
   };
   more.onclick = () => void load();
   await load();

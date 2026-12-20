@@ -1,6 +1,7 @@
 import { Component, getFrontMatterInfo, ItemView, MarkdownRenderer, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
 import { isDailyNote } from "./activity";
 import { compareJournalNames, journalTitle } from "./journal-date";
+import { addDashboardRibbonIcon, disableDashboardTooltips } from "../shared/dashboard-tooltips";
 
 const VIEW_TYPE = "manager-journals";
 const PAGE_SIZE = 10;
@@ -16,6 +17,7 @@ class JournalsView extends ItemView {
   getIcon(): string { return "calendar-days"; }
 
   async onOpen(): Promise<void> {
+    this.register(disableDashboardTooltips(this.contentEl));
     this.refresh();
   }
 
@@ -117,6 +119,6 @@ export function registerJournalsView(plugin: Plugin): void {
     if (!existing) await leaf.setViewState({ type: VIEW_TYPE, active: true });
     await plugin.app.workspace.revealLeaf(leaf);
   };
-  plugin.addRibbonIcon("calendar-days", "Open journals", () => void open());
+  addDashboardRibbonIcon(plugin, "calendar-days", "Open journals", () => void open());
   plugin.addCommand({ id: "open-journals", name: "Open journals", callback: () => void open() });
 }

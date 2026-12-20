@@ -1,20 +1,19 @@
-import { ItemView, Notice, Plugin, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { App, Component, ItemView, Notice, Plugin, TFile, setIcon } from "obsidian";
 import { localDate } from "../media-library/matching";
-import { MEDIA_ORDER, toLibraryMedia } from "../media-library/library-model";
-import { coverUrl, MediaFolderSetting, mediaNotes } from "../media-library/library-notes";
+import { labelValues } from "../media-library/library-model";
+import { CATEGORIES, coverUrl, mediaFolderPaths, mediaNotes, type MediaFolderSetting } from "../media-library/library-notes";
+import { renderScheduleArtwork } from "./schedule-artwork";
 import { ScheduleDatesModal } from "./schedule-dates-modal";
 import { DAYS_PER_WEEK, scheduleDate, scheduleDayOffset, scheduleSpans, scheduleWeekStart, ScheduleItem, ScheduleLane, SchedulePeriod, ScheduleSpan, shiftScheduleDate, toScheduleItem } from "./schedule-model";
 import { SchedulePicker, SchedulePickerItem } from "./schedule-picker";
+import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { resolveNoteColor } from "../timeline/timeline-cover";
+import { disableDashboardTooltips } from "../shared/dashboard-tooltips";
+import type { MediaKind } from "../media-library/matching";
 
 const VIEW_TYPE = "manager-schedule";
 const ICON = "calendar-range";
-const LANES: Array<{ id: ScheduleLane; label: string; icon: string }> = [
-  { id: "games", label: "Games", icon: "gamepad-2" },
-  { id: "books", label: "Books", icon: "book-open" },
-  { id: "anime", label: "Anime", icon: "tv" },
-  { id: "movies", label: "Movies", icon: "film" }
-];
+const LANE_BY_KIND: Record<MediaKind, ScheduleLane> = { game: "games", book: "books" };
 const WEEK_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const DAY_WIDTH = 32;
 const WEEK_WIDTH = DAYS_PER_WEEK * DAY_WIDTH;
@@ -22,45 +21,54 @@ const BUFFER_WEEKS = 12;
 const WEEKS = BUFFER_WEEKS * 2 + 1;
 const DAYS = WEEKS * DAYS_PER_WEEK;
 
-class ScheduleView extends ItemView {
-  icon = ICON;
-  private week = scheduleWeekStart(localDate(new Date()));
-  private weekOffset = 0;
-  private lanes = new Set<ScheduleLane>(LANES.map(lane => lane.id));
+export type ScheduleBoardState = { week: string; weekOffset: number };
+export const createScheduleBoardState = (): ScheduleBoardState => ({
+  week: scheduleWeekStart(localDate(new Date())), weekOffset: 0
+});
+
+export class ScheduleBoard extends Component {
   private items = new Map<string, ScheduleItem>();
   private refreshTimer: number | undefined;
   private scrollObserver?: ResizeObserver;
   private active = false;
 
   constructor(
-    leaf: WorkspaceLeaf, private getFolder: MediaFolderSetting, private getCoverField: () => string
-  ) { super(leaf); }
+    private app: App, private containerEl: HTMLElement, private kind: MediaKind | "all", private getFolder: MediaFolderSetting, private getCoverField: () => string,
+    private getTimelineColors: () => TimelineColorOptions, private state: ScheduleBoardState = createScheduleBoardState()
+  ) { super(); }
 
-  getViewType(): string { return VIEW_TYPE; }
-  getDisplayText(): string { return "Schedule"; }
+  private get kinds(): readonly MediaKind[] { return this.kind === "all" ? ["game", "book"] : [this.kind]; }
 
-  async onOpen(): Promise<void> {
+  private get week(): string { return this.state.week; }
+  private set week(value: string) { this.state.week = value; }
+  private get weekOffset(): number { return this.state.weekOffset; }
+  private set weekOffset(value: number) { this.state.weekOffset = value; }
+
+  onload(): void {
     this.active = true;
-    this.contentEl.addClass("manager-schedule");
+    this.register(disableDashboardTooltips(this.containerEl));
+    this.containerEl.addClass("manager-schedule");
     this.reload();
-    this.registerEvent(this.app.metadataCache.on("changed", (file, _data, cache) => {
-      if (this.items.has(file.path) || toScheduleItem(file.path, file.basename, cache.frontmatter ?? {})) this.queueReload();
+    const affectsSchedule = (path: string) => this.kinds.some(kind => mediaFolderPaths(kind, this.getFolder).some(root =>
+      path === root || path.startsWith(root + "/") || root.startsWith(path + "/")));
+    this.registerEvent(this.app.metadataCache.on("changed", file => {
+      if (affectsSchedule(file.path)) this.queueReload();
     }));
-    this.registerEvent(this.app.vault.on("delete", file => this.refreshMovedItems(file.path)));
-    this.registerEvent(this.app.vault.on("rename", (_file, oldPath) => this.refreshMovedItems(oldPath)));
+    this.registerEvent(this.app.vault.on("delete", file => {
+      if (affectsSchedule(file.path)) this.queueReload();
+    }));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      if (affectsSchedule(file.path) || affectsSchedule(oldPath)) this.queueReload();
+    }));
   }
 
-  async onClose(): Promise<void> {
+  onunload(): void {
     this.active = false;
     if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
     this.refreshTimer = undefined;
     this.scrollObserver?.disconnect();
     this.items.clear();
-    this.contentEl.empty();
-  }
-
-  private refreshMovedItems(path: string): void {
-    if ([...this.items.keys()].some(itemPath => itemPath === path || itemPath.startsWith(`${path}/`))) this.queueReload();
+    this.containerEl.empty();
   }
 
   private queueReload(): void {
@@ -74,10 +82,10 @@ class ScheduleView extends ItemView {
 
   private reload(): void {
     this.items.clear();
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      const properties = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    for (const { file, properties } of mediaNotes(this.app, this.getFolder, this.kinds)) {
       const item = toScheduleItem(file.path, file.basename, properties);
       if (item) {
+        item.banner = coverUrl(this.app, file, properties.banner) ?? undefined;
         item.cover = coverUrl(this.app, file, properties[this.getCoverField()]) ?? undefined;
         this.items.set(item.path, item);
       }
@@ -87,38 +95,31 @@ class ScheduleView extends ItemView {
 
   private draw(): void {
     this.scrollObserver?.disconnect();
-    this.contentEl.empty();
-    const header = this.contentEl.createDiv({ cls: "manager-schedule-header" });
-    const heading = header.createEl("h2", { cls: "manager-schedule-title", attr: { "aria-label": "Schedule", title: "Schedule" } });
-    setIcon(heading.createSpan({ attr: { "aria-hidden": "true" } }), ICON);
+    this.containerEl.empty();
+    const header = this.containerEl.createDiv({ cls: "manager-schedule-header" });
+    const category = this.kind === "all" ? undefined : CATEGORIES[this.kind];
+    header.createEl("h2", { cls: "manager-schedule-title", text: category ? `${category.label} schedule` : "Schedule" });
     const actions = header.createDiv({ cls: "manager-schedule-actions" });
-    const add = actions.createEl("button", { text: "Manage schedule", cls: "mod-cta" });
+    const add = actions.createEl("button", { text: "Add plan", cls: "mod-cta", attr: { type: "button" } });
     add.onclick = () => this.chooseMedia();
-    const refresh = actions.createEl("button", { attr: { "aria-label": "Refresh schedule", title: "Refresh schedule" } });
-    setIcon(refresh, "refresh-cw");
-    refresh.onclick = () => this.reload();
 
+    if (!this.items.size) {
+      this.containerEl.createDiv({
+        cls: "manager-schedule-empty", text: `No ${category?.singular ?? "game or book"} plans yet. Add a plan or set dates from a note’s menu.`
+      });
+      return;
+    }
     const today = localDate(new Date());
-    const controls = this.contentEl.createDiv({ cls: "manager-schedule-controls" });
-    const previous = controls.createEl("button", { attr: { "aria-label": "Previous week", title: "Previous week" } });
+    const controls = this.containerEl.createDiv({ cls: "manager-schedule-controls" });
+    const previous = controls.createEl("button", { attr: { type: "button", "aria-label": "Previous week", title: "Previous week" } });
     setIcon(previous, "chevron-left");
     const date = controls.createEl("input", { type: "date", value: this.week, attr: { "aria-label": "Week starting on" } });
-    const next = controls.createEl("button", { attr: { "aria-label": "Next week", title: "Next week" } });
+    const next = controls.createEl("button", { attr: { type: "button", "aria-label": "Next week", title: "Next week" } });
     setIcon(next, "chevron-right");
-    const todayButton = controls.createEl("button", { text: "Today" });
-
-    const filters = this.contentEl.createDiv({ cls: "manager-schedule-filters", attr: { "aria-label": "Schedule lanes" } });
-    for (const lane of LANES) {
-      const filter = filters.createEl("button", { text: lane.label, attr: { "aria-pressed": String(this.lanes.has(lane.id)) } });
-      filter.toggleClass("is-active", this.lanes.has(lane.id));
-      filter.onclick = () => {
-        if (this.lanes.has(lane.id)) this.lanes.delete(lane.id); else this.lanes.add(lane.id);
-        this.draw();
-      };
-    }
+    const todayButton = controls.createEl("button", { text: "Today", attr: { type: "button" } });
 
     const firstDate = shiftScheduleDate(this.week, -BUFFER_WEEKS * DAYS_PER_WEEK);
-    const scroller = this.contentEl.createDiv({
+    const scroller = this.containerEl.createDiv({
       cls: "manager-schedule-scroll",
       attr: { tabindex: "0", role: "region", "aria-label": "Schedule timeline", dir: "ltr" }
     });
@@ -127,8 +128,8 @@ class ScheduleView extends ItemView {
     board.style.setProperty("--manager-schedule-day-width", `${DAY_WIDTH}px`);
     this.renderAxis(board, firstDate, today);
     const spans = scheduleSpans([...this.items.values()], firstDate, DAYS);
-    for (const lane of LANES) {
-      if (this.lanes.has(lane.id)) this.renderLane(board, lane, spans.get(lane.id) ?? []);
+    for (const kind of this.kinds) {
+      this.renderLane(board, spans.get(LANE_BY_KIND[kind]) ?? [], this.kind === "all" ? CATEGORIES[kind].label : "");
     }
     this.renderTodayLine(board, firstDate, today);
     const restoreScroll = () => {
@@ -173,9 +174,7 @@ class ScheduleView extends ItemView {
       if (selected) showWeek(selected);
       else date.value = this.week;
     };
-    if (!this.items.size) {
-      this.contentEl.createDiv({ cls: "manager-schedule-empty", text: "No scheduled notes yet. Choose Manage schedule to set dates for a media item." });
-    }
+
   }
 
   private renderAxis(board: HTMLElement, firstDate: string, today: string): void {
@@ -204,10 +203,9 @@ class ScheduleView extends ItemView {
     line.style.setProperty("grid-column", String(column + 1));
   }
 
-  private renderLane(board: HTMLElement, lane: typeof LANES[number], spans: ScheduleSpan[]): void {
+  private renderLane(board: HTMLElement, spans: ScheduleSpan[], label: string): void {
     const row = board.createDiv({ cls: "manager-schedule-lane" });
-    const label = row.createDiv({ cls: "manager-schedule-lane-label", attr: { role: "img", "aria-label": lane.label, title: lane.label } });
-    setIcon(label.createSpan(), lane.icon);
+    row.createDiv({ cls: "manager-schedule-lane-label", text: label });
     const track = row.createDiv({ cls: "manager-schedule-days manager-schedule-track" });
     for (const span of spans) this.renderSpan(track, span);
   }
@@ -223,7 +221,8 @@ class ScheduleView extends ItemView {
     bar.toggleClass("continues-after", span.continuesAfter);
     const file = this.app.vault.getAbstractFileByPath(item.path);
     if (file instanceof TFile) {
-      const color = resolveNoteColor(this.app, file, file.path);
+      const { folder, rules } = this.getTimelineColors();
+      const color = resolveNoteColor(this.app, file, file.path, rules, folder);
       if (color) {
         bar.addClass("has-note-color");
         bar.style.setProperty("--manager-schedule-note-color", color);
@@ -233,14 +232,12 @@ class ScheduleView extends ItemView {
     const dates = period.target
       ? `${period.start} to ${period.target}`
       : `Starts ${period.start}${period.historical ? "" : ", no target date"}`;
+    renderScheduleArtwork(bar, "manager-schedule-artwork", item.banner, item.cover,
+      () => bar.addClass("has-artwork"));
     const open = bar.createEl("button", {
       cls: "manager-schedule-span-open",
       attr: { title: `${item.title} · ${dates}`, "aria-label": `Open ${item.title}, ${dates}` }
     });
-    if (item.cover) {
-      const image = open.createEl("img", { cls: "manager-schedule-cover", attr: { src: item.cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
-      image.onerror = () => image.remove();
-    }
     open.createSpan({ text: item.title });
     open.onclick = () => void this.openNote(item.path);
     const edit = bar.createEl("button", { cls: "manager-schedule-edit", attr: { title: "Edit plan dates", "aria-label": `Edit plan dates for ${item.title}` } });
@@ -251,12 +248,18 @@ class ScheduleView extends ItemView {
   private chooseMedia(): void {
     const items: SchedulePickerItem[] = [];
     const coverField = this.getCoverField();
-    for (const { kind, file, properties } of mediaNotes(this.app, this.getFolder, MEDIA_ORDER)) {
+    for (const { file, properties } of mediaNotes(this.app, this.getFolder, this.kinds)) {
       if (properties.status !== false) continue;
-      items.push({ ...toLibraryMedia(kind, file.path, file.basename, properties), cover: coverUrl(this.app, file, properties[coverField]) });
+      items.push({
+        path: file.path,
+        title: labelValues(properties.title)[0] || file.basename,
+        aliases: [...new Set([file.basename, ...labelValues(properties.aliases)])],
+        banner: coverUrl(this.app, file, properties.banner),
+        cover: coverUrl(this.app, file, properties[coverField])
+      });
     }
     if (!items.length) {
-      new Notice("No in-progress items found in the configured Media folders.");
+      new Notice("No in-progress notes found in the scheduled folders.");
       return;
     }
     items.sort((left, right) => left.title.localeCompare(right.title));
@@ -276,17 +279,32 @@ class ScheduleView extends ItemView {
   }
 }
 
-export function registerScheduleView(
-  plugin: Plugin, getFolder: MediaFolderSetting, getCoverField: () => string
-): () => Promise<void> {
-  plugin.registerView(VIEW_TYPE, leaf => new ScheduleView(leaf, getFolder, getCoverField));
-  const open = async (): Promise<void> => {
-    const workspace = plugin.app.workspace;
-    const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];
-    const leaf = existing ?? workspace.getLeaf(true);
-    if (!existing) await leaf.setViewState({ type: VIEW_TYPE, active: true });
-    await workspace.revealLeaf(leaf);
-  };
-  plugin.addCommand({ id: "open-schedule", name: "Schedule: Open panel", icon: ICON, callback: () => void open() });
-  return open;
+type ScheduleOpeners = Record<MediaKind, () => Promise<void>>;
+
+function renderScheduleDestinations(container: HTMLElement, openers: ScheduleOpeners): void {
+  const buttons = container.createDiv({ cls: "manager-schedule-actions" });
+  for (const kind of ["game", "book"] as const) {
+    const button = buttons.createEl("button", { text: `${CATEGORIES[kind].label} schedule`, attr: { type: "button" } });
+    button.onclick = () => void openers[kind]();
+  }
+}
+
+export function registerScheduleView(plugin: Plugin, openers: ScheduleOpeners, openDashboardSchedule: () => Promise<void>): void {
+  // Older workspaces may still contain a saved Schedule leaf.
+  class LegacyScheduleView extends ItemView {
+    getViewType(): string { return VIEW_TYPE; }
+    getDisplayText(): string { return "Schedule"; }
+    getIcon(): string { return ICON; }
+    async onOpen(): Promise<void> {
+      const page = this.contentEl.createDiv({ cls: "manager-today-page" });
+      page.createEl("h1", { text: "Schedule" });
+      renderScheduleDestinations(page, openers);
+    }
+    async onClose(): Promise<void> { this.contentEl.empty(); }
+  }
+  plugin.registerView(VIEW_TYPE, leaf => new LegacyScheduleView(leaf));
+  plugin.addCommand({
+    id: "open-schedule", name: "Schedule: Open panel", icon: ICON,
+    callback: () => void openDashboardSchedule()
+  });
 }

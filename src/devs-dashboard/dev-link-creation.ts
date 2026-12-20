@@ -7,31 +7,35 @@ interface TemplateSettings {
   timeFormat?: string;
 }
 
-async function devTemplate(app: App, title: string): Promise<string> {
+export async function findDevTemplate(app: App, configuredPath: string): Promise<{ template: TFile; settings: TemplateSettings }> {
   const configPath = normalizePath(`${app.vault.configDir}/templates.json`);
-  if (!(await app.vault.adapter.exists(configPath))) {
-    throw new Error("Set the template folder in Obsidian’s Templates settings.");
+  let settings: TemplateSettings = {};
+  if (await app.vault.adapter.exists(configPath)) {
+    try { settings = JSON.parse(await app.vault.adapter.read(configPath)) ?? {}; }
+    catch { /* An explicit template can still be used. */ }
   }
-  const settings: TemplateSettings = JSON.parse(await app.vault.adapter.read(configPath));
-  if (typeof settings?.folder !== "string") {
-    throw new Error("Set the template folder in Obsidian’s Templates settings.");
-  }
-  for (const name of ["📇 Dev.md", "Dev.md"]) {
-    const path = settings.folder ? `${settings.folder}/${name}` : name;
+  const paths = configuredPath ? [configuredPath] : typeof settings.folder === "string"
+    ? ["💻 Dev.md", "📇 Dev.md", "Dev.md"].map(name => settings.folder ? `${settings.folder}/${name}` : name)
+    : [];
+  for (const path of paths) {
     const template = app.vault.getAbstractFileByPath(normalizePath(path));
-    if (!(template instanceof TFile)) continue;
-    const now = moment.unix(Date.now() / 1000);
-    const source = await app.vault.cachedRead(template);
-    return source.replace(/\{\{\s*(title|date|time)(?::([^}]+))?\s*\}\}/g, (_, key: string, format?: string) => {
-      if (key === "title") return title;
-      const fallback = key === "date" ? settings.dateFormat || "YYYY-MM-DD" : settings.timeFormat || "HH:mm";
-      return now.format(format?.trim() || fallback);
-    });
+    if (template instanceof TFile && template.extension === "md") return { template, settings };
   }
-  throw new Error("Add a Dev note to the folder configured in Obsidian’s Templates settings.");
+  throw new Error("Dev template missing. Choose a Dev note template in Manager → Vault folders.");
 }
 
-export function registerDevsLinkCreation(plugin: Plugin): void {
+async function devTemplate(app: App, title: string, path: string): Promise<string> {
+  const { template, settings } = await findDevTemplate(app, path);
+  const now = moment.unix(Date.now() / 1000);
+  const source = await app.vault.cachedRead(template);
+  return source.replace(/\{\{\s*(title|date|time)(?::([^}]+))?\s*\}\}/g, (_, key: string, format?: string) => {
+    if (key === "title") return title;
+    const fallback = key === "date" ? settings.dateFormat || "YYYY-MM-DD" : settings.timeFormat || "HH:mm";
+    return now.format(format?.trim() || fallback);
+  });
+}
+
+export function registerDevsLinkCreation(plugin: Plugin, getTemplatePath: () => string = () => ""): void {
   const { app } = plugin;
   const { workspace, vault, metadataCache } = app;
   const original = workspace.openLinkText;
@@ -57,7 +61,7 @@ export function registerDevsLinkCreation(plugin: Plugin): void {
     try {
       let file = findExisting();
       if (!file) {
-        const content = await devTemplate(app, filename.slice(0, -3));
+        const content = await devTemplate(app, filename.slice(0, -3), getTemplatePath());
         file = findExisting();
         if (!file) {
           try {

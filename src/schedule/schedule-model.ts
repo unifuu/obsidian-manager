@@ -1,4 +1,4 @@
-export type ScheduleLane = "games" | "books" | "anime" | "movies";
+export type ScheduleLane = "games" | "books";
 
 export interface SchedulePeriod {
   start: string;
@@ -10,6 +10,7 @@ export interface ScheduleItem {
   title: string;
   lane: ScheduleLane;
   cover?: string;
+  banner?: string;
   progress?: { current: number; total: number; label: string };
   periods: Array<SchedulePeriod & { historical: boolean }>;
 }
@@ -129,8 +130,6 @@ export function scheduleLane(properties: Frontmatter): ScheduleLane | undefined 
   const type = typeText(properties);
   if (type.includes("🎮") || type.includes("game")) return "games";
   if (type.includes("📚") || type.includes("book")) return "books";
-  if (type.includes("📺") || type.includes("anime")) return "anime";
-  if (type.includes("🎬") || type.includes("movie")) return "movies";
   return undefined;
 }
 

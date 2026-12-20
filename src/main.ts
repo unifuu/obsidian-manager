@@ -7,6 +7,7 @@ import {
   setIcon,
   Setting,
   TFile,
+  TFolder,
   TextComponent,
   normalizePath
 } from "obsidian";
@@ -28,14 +29,20 @@ import {
 import { ProgressTracker } from "./progress/progress";
 import { registerDailyTaskFormatting } from "./daily-notes/daily-tasks";
 import { registerDevsView } from "./devs-dashboard/devs-view";
-import { registerDevsLinkCreation } from "./devs-dashboard/dev-link-creation";
+import { findDevTemplate, registerDevsLinkCreation } from "./devs-dashboard/dev-link-creation";
 import { registerJournalsView } from "./daily-notes/journals-view";
 import { registerTodayView } from "./daily-notes/today-view";
+import { DashboardIconsModal, DEFAULT_DASHBOARD_SHORTCUTS, normalizeDashboardShortcuts, type DashboardShortcut } from "./daily-notes/dashboard-icons";
+import { DEFAULT_INFRAS_FOLDER, registerInfrasView } from "./infras-dashboard/infras-view";
+import { registerMediaNotesDashboard } from "./media-dashboards/media-notes-view";
+import { registerMindsetsView } from "./mindsets-dashboard/mindsets-view";
 import { DEFAULT_TIMELINE_FOLDER, normalizeTimelineFolder } from "./timeline/timeline-notes";
+import { FolderColorRule, normalizeColorFolder, normalizeFolderColorRules } from "./timeline/folder-colors";
+import { renderFolderColorSettings } from "./timeline/folder-color-settings";
 import { renderRuleSettingsList } from "./settings/rule-settings-list";
 import { RuleSettingsNavigation } from "./settings/rule-settings-navigation";
 import { LocalSettingsWriter } from "./settings/local-settings-writer";
-import { addVaultFolderSuggest } from "./settings/settings-input-suggest";
+import { addVaultFolderSuggest, addVaultTemplateSetting } from "./settings/settings-input-suggest";
 import { PropertyHistoryCleaner } from "./organizer/property-cleanup";
 import {
   DEFAULT_TEXT_NORMALIZATION_RULES,
@@ -88,7 +95,13 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLi
   folderMappings: FolderMapping[];
   embeddedImageFolderMappings: FolderMapping[];
   timelineFolder: string;
-  devsShowAliases: boolean;
+  timelineFolderColors: FolderColorRule[];
+  timelineColorsFolder: string;
+  mindsetsManagedFolders: string[] | null;
+  devTemplatePath: string;
+  infrasFolder: string;
+  infrasPins: string[];
+  dashboardShortcuts: DashboardShortcut[];
   noteRelationMappings: RelationMapping[];
   questionNoteTargetFolder: string;
   nounNoteTargetFolder: string;
@@ -101,7 +114,13 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   folderMappings: [],
   embeddedImageFolderMappings: [],
   timelineFolder: DEFAULT_TIMELINE_FOLDER,
-  devsShowAliases: true,
+  timelineFolderColors: [],
+  timelineColorsFolder: "",
+  mindsetsManagedFolders: null,
+  devTemplatePath: "",
+  infrasFolder: DEFAULT_INFRAS_FOLDER,
+  infrasPins: [],
+  dashboardShortcuts: [...DEFAULT_DASHBOARD_SHORTCUTS],
   noteRelationMappings: [
   ],
   questionNoteTargetFolder: "",
@@ -114,19 +133,57 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
 export default class ObsidianEvePlugin extends Plugin {
   settings: ObsidianEveSettings = DEFAULT_SETTINGS;
   private progressTracker!: ProgressTracker;
-  private readonly settingsWriter = new LocalSettingsWriter(() => this.loadData(), patch => this.saveData(patch));
+  private readonly retiredMediaSettings = ["tmdbApiKey", "animeLibraryFolder", "movieLibraryFolder"];
+  private readonly settingsWriter = new LocalSettingsWriter(() => this.loadData(), patch => this.saveData(patch), this.retiredMediaSettings);
+
+  private refreshInfras?: () => void;
+  private refreshDashboard?: () => void;
+
+  async setDashboardShortcuts(icons: DashboardShortcut[]): Promise<void> {
+    await this.settingsWriter.save({ dashboardShortcuts: icons });
+    this.settings.dashboardShortcuts = icons;
+    this.refreshDashboard?.();
+  }
+
+  async setInfrasFolder(value: string): Promise<void> {
+    this.settings.infrasFolder = value.trim() ? normalizePath(value.trim()) : DEFAULT_INFRAS_FOLDER;
+    this.refreshInfras?.();
+    await this.settingsWriter.save({ infrasFolder: this.settings.infrasFolder });
+  }
 
   async onload(): Promise<void> {
     await this.loadSettings();
     new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
     registerJournalsView(this);
-    registerDevsView(this, () => this.settings.devsShowAliases, async show => {
-      await this.settingsWriter.save({ devsShowAliases: show });
-      this.settings.devsShowAliases = show;
+    const openDevsDashboard = registerDevsView(this);
+    const infras = registerInfrasView(this, {
+      getFolder: () => this.settings.infrasFolder,
+      saveRenamedFolder: folder => this.setInfrasFolder(folder),
+      getPins: () => this.settings.infrasPins,
+      savePins: async paths => {
+        this.settings.infrasPins = paths;
+        await this.settingsWriter.save({ infrasPins: paths });
+      }
     });
-    registerDevsLinkCreation(this);
-    registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder);
+    this.refreshInfras = infras.refresh;
+    registerDevsLinkCreation(this, () => this.settings.devTemplatePath);
+    const openMindsetsDashboard = registerMindsetsView(this,
+      () => this.settings.mindsetsManagedFolders,
+      async folders => {
+        const previous = this.settings.mindsetsManagedFolders;
+        this.settings.mindsetsManagedFolders = folders;
+        try {
+          await this.saveSettings();
+        } catch (error) {
+          this.settings.mindsetsManagedFolders = previous;
+          throw error;
+        }
+      });
+    const getTimelineColors = () => ({
+      folder: this.settings.timelineColorsFolder,
+      rules: this.settings.timelineFolderColors
+    });
     registerNativeLinkRanking(this);
     registerNativeLinkThumbnails(this, () => this.settings.coverField);
     registerReuseNoteTabs(this);
@@ -183,14 +240,30 @@ export default class ObsidianEvePlugin extends Plugin {
     gameLibrarySync.register(this);
     const getMediaFolder: MediaFolderSetting = kind => ({
       game: this.settings.psnGameFolder,
-      movie: this.settings.movieLibraryFolder,
-      anime: this.settings.animeLibraryFolder,
       book: this.settings.bookLibraryFolder
     })[kind];
-    const openSchedule = registerScheduleView(this, getMediaFolder, () => this.settings.coverField);
-    registerGameLibraryView(this, {
+    const mediaNoteActions = {
       getFolder: getMediaFolder,
-      openSchedule,
+      getCoverField: () => this.settings.coverField,
+      getTimelineColors,
+      openProgress: (file: TFile) => this.progressTracker.openMediaNote(file),
+      fillMetadata: (file: TFile) => new MetadataFiller(this.app, () => this.settings, () => this.saveSettings()).fill(file)
+    };
+    const openBooks = registerMediaNotesDashboard(this, "book", mediaNoteActions);
+    const openGames = registerMediaNotesDashboard(this, "game", mediaNoteActions);
+    let openMediaLibrary: () => Promise<void> = async () => {};
+    const dashboardOpeners = registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder, getTimelineColors, getMediaFolder, {
+      mediaLibrary: () => openMediaLibrary(),
+      devs: openDevsDashboard,
+      mindsets: openMindsetsDashboard,
+      infras: infras.open,
+      books: openBooks,
+      games: openGames
+    }, () => this.settings.dashboardShortcuts, icons => this.setDashboardShortcuts(icons));
+    this.refreshDashboard = dashboardOpeners.refresh;
+    registerScheduleView(this, { game: () => openGames(true), book: () => openBooks(true) }, dashboardOpeners.openScheduler);
+    openMediaLibrary = registerGameLibraryView(this, {
+      getFolder: getMediaFolder,
       getCoverField: () => this.settings.coverField,
       openProgress: (file) => this.progressTracker.openMediaNote(file),
       canSync: () => gameLibrarySync.canSync(),
@@ -245,11 +318,12 @@ export default class ObsidianEvePlugin extends Plugin {
     const metadataLegacy = await this.loadLegacyMetadataSettings();
     const source = { ...(legacy ?? {}), ...(saved ?? {}) };
     const settingsSource = { ...source } as Record<string, unknown>;
-    delete settingsSource.timelineFolderColors;
-    delete settingsSource.timelineColorsFolder;
+    delete settingsSource.aliasesInTraditionalChinese;
+    delete settingsSource.devsShowAliases;
+    for (const key of this.retiredMediaSettings) delete settingsSource[key];
     const activity = normalizeActivitySettings(source.activities ? source : activityLegacy);
     const hasMetadataSettings = Object.prototype.hasOwnProperty.call(source, "twitchClientId")
-      || Object.prototype.hasOwnProperty.call(source, "tmdbApiKey");
+      || Object.prototype.hasOwnProperty.call(source, "twitchClientSecret");
     const metadata = normalizeMetadataSettings(hasMetadataSettings ? source : metadataLegacy);
     const configuredQuestionTarget = typeof source.questionNoteTargetFolder === "string"
       ? source.questionNoteTargetFolder
@@ -265,7 +339,17 @@ export default class ObsidianEvePlugin extends Plugin {
       folderMappings: this.normalizeFolderMappings(source.folderMappings),
       embeddedImageFolderMappings: organizerDefaults.embeddedImageFolderMappings,
       timelineFolder: normalizeTimelineFolder(source.timelineFolder),
-      devsShowAliases: typeof source.devsShowAliases === "boolean" ? source.devsShowAliases : DEFAULT_SETTINGS.devsShowAliases,
+      timelineFolderColors: normalizeFolderColorRules(source.timelineFolderColors),
+      timelineColorsFolder: typeof source.timelineColorsFolder === "string" ? normalizeColorFolder(source.timelineColorsFolder) : "",
+      dashboardShortcuts: normalizeDashboardShortcuts(source.dashboardShortcuts),
+      infrasPins: Array.isArray(source.infrasPins)
+        ? [...new Set(source.infrasPins.filter((path): path is string => typeof path === "string" && !!path.trim()))] : [],
+      infrasFolder: typeof source.infrasFolder === "string" && source.infrasFolder.trim()
+        ? normalizePath(source.infrasFolder.trim()) : DEFAULT_INFRAS_FOLDER,
+      devTemplatePath: typeof source.devTemplatePath === "string" ? source.devTemplatePath.trim() : "",
+      mindsetsManagedFolders: Array.isArray(source.mindsetsManagedFolders)
+        ? source.mindsetsManagedFolders.filter((folder): folder is string => typeof folder === "string")
+        : null,
       noteRelationMappings: this.normalizeRelationMappings(
         Array.isArray(source.noteRelationMappings) ? source.noteRelationMappings : organizerDefaults.noteRelationMappings
       ),
@@ -278,12 +362,25 @@ export default class ObsidianEvePlugin extends Plugin {
       ...metadata,
       ...normalizeGameLibrarySettings(source)
     };
+    for (const [key, fallback, preferred] of [
+      ["psnGameFolder", "Games", "🎮 Games"],
+      ["bookLibraryFolder", "Books", "📚 Books"],
+      ["timelineColorsFolder", "", "☁️ Infras/Options/Colors"]
+    ] as const) {
+      const value = this.settings[key];
+      if (value === fallback && (!value || !this.app.vault.getAbstractFileByPath(value))
+        && this.app.vault.getAbstractFileByPath(preferred) instanceof TFolder) {
+        this.settings[key] = preferred;
+      }
+    }
     const needsActivityMigration = !Array.isArray(saved?.activities) && activityLegacy !== null;
     const needsActivityRemoval = Array.isArray(source.activities)
       && source.activities.some((activity) => activity?.property === "📚" || activity?.property === "🎮" || activity?.property === "📺" || activity?.property === "💻");
     const needsMetadataMigration = !hasMetadataSettings && metadataLegacy !== null;
-    const needsTimelineColorRemoval = "timelineFolderColors" in source || "timelineColorsFolder" in source;
-    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsQuestionTargetMigration || needsTimelineColorRemoval) await this.saveSettings();
+    const needsRetiredMediaSettingsRemoval = this.retiredMediaSettings.some(key => key in source);
+    const needsAliasSettingRemoval = "aliasesInTraditionalChinese" in source;
+    const needsDevsAliasSettingRemoval = "devsShowAliases" in source;
+    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsRetiredMediaSettingsRemoval || needsQuestionTargetMigration || needsAliasSettingRemoval || needsDevsAliasSettingRemoval) await this.saveSettings();
   }
 
   private async loadLegacyOrganizerSettings(): Promise<Partial<ObsidianEveSettings> | null> {
@@ -385,12 +482,21 @@ export default class ObsidianEvePlugin extends Plugin {
   }
 
   async saveSettings(): Promise<void> {
-    const settings = { ...this.settings } as Record<string, unknown>;
-    delete settings.embeddedImageFolderMappings;
-    delete settings.devsShowAliases;
-    settings.timelineFolderColors = undefined;
-    settings.timelineColorsFolder = undefined;
+    const { embeddedImageFolderMappings, timelineFolderColors, timelineColorsFolder, ...settings } = this.settings;
     await this.settingsWriter.save(settings);
+  }
+
+  async saveTimelineColorSettings(patch: Partial<Pick<ObsidianEveSettings, "timelineFolderColors" | "timelineColorsFolder">>): Promise<void> {
+    Object.assign(this.settings, patch);
+    const snapshot = patch.timelineFolderColors
+      ? { ...patch, timelineFolderColors: patch.timelineFolderColors.map(rule => ({ ...rule })) }
+      : patch;
+    try {
+      await this.settingsWriter.save(snapshot);
+    } catch (error) {
+      console.error("Obsidian Manager could not save timeline color settings:", error);
+      new Notice("Could not save timeline color settings.");
+    }
   }
 
   async saveEmbeddedImageFolderMappings(): Promise<void> {
@@ -434,7 +540,7 @@ export default class ObsidianEvePlugin extends Plugin {
       this.openActivityModal(file);
       return;
     }
-    if (!this.progressTracker.openActiveNote()) new Notice("This note does not support daily planning, progress tracking, or status reset.");
+    if (!this.progressTracker.openActiveNote()) new Notice("This note does not support game or book progress tracking.");
   }
 
   private openActivityModal(file: TFile): void {
@@ -457,11 +563,23 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     const main = navigation.mainEl;
     this.renderSettingsSearch(main);
 
-    const organizer = this.renderSection(main, "Organizer");
-    this.renderOrganizerSettings(organizer, navigation);
+    const folders = this.renderSection(main, "Vault folders");
+    navigation.addPage(folders, "Vault folders", "Manage Library, Timeline, Mindsets, Infras, and Organizer folder settings.",
+      page => {
+        const folderNavigation = new RuleSettingsNavigation(page);
+        this.renderVaultFolderSettings(folderNavigation.mainEl, folderNavigation);
+      });
 
-    const dailyDashboard = this.renderSection(main, "Daily Dashboard");
-    this.renderDailyDashboardSettings(dailyDashboard, navigation);
+    const dashboard = this.renderSection(main, "Dashboard");
+    new Setting(dashboard).setName("Dashboard icons")
+      .setDesc("Choose and reorder the shortcuts in the main Dashboard header.")
+      .addButton(button => button.setButtonText("Manage").onClick(() => {
+        new DashboardIconsModal(this.app, this.plugin.settings.dashboardShortcuts,
+          icons => this.plugin.setDashboardShortcuts(icons)).open();
+      }));
+
+    const organizer = this.renderSection(main, "Organizer");
+    this.renderOrganizerSettings(organizer);
 
     const normalization = this.renderSection(main, "Text normalization");
     navigation.addPage(normalization, "Conversion rules", "Manage the character replacement list.",
@@ -471,8 +589,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     this.renderMetadataSettings(metadata, navigation);
 
     const gameLibrary = this.renderSection(main, "Media Library");
-    navigation.addPage(gameLibrary, "Media folders", "Choose the folders for game, movie, anime, and book notes.",
-      page => renderMediaLibraryFolderSettings(page, this.app, this.plugin.settings, () => this.plugin.saveSettings()));
     navigation.addPage(gameLibrary, "Game platform credentials", "Configure PlayStation authentication and the Steam API key.",
       page => renderGameLibraryCredentialSettings(page, this.app, this.plugin.settings, () => this.plugin.saveSettings()));
     renderGameLibrarySettings(gameLibrary);
@@ -535,10 +651,71 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     });
   }
 
-  private renderOrganizerSettings(containerEl: HTMLElement, navigation: RuleSettingsNavigation): void {
+  private renderVaultFolderSettings(containerEl: HTMLElement, navigation: RuleSettingsNavigation): void {
+    containerEl.createEl("h3", { text: "Library and Scheduler" });
+    renderMediaLibraryFolderSettings(containerEl, this.app, this.plugin.settings, () => this.plugin.saveSettings());
+    containerEl.createEl("h3", { text: "Devs" });
+    new Setting(containerEl).setName("Dev note template")
+      .setDesc("Used when opening an unresolved link from a Devs note. Leave blank to use Obsidian’s Templates folder.")
+      .addText(text => addVaultTemplateSetting(this.app, text, this.plugin.settings.devTemplatePath, async value => {
+        this.plugin.settings.devTemplatePath = value;
+        await this.plugin.saveSettings();
+      }, () => findDevTemplate(this.app, "")));
+    containerEl.createEl("h3", { text: "Timeline" });
+    this.renderDailyDashboardSettings(containerEl, navigation);
+    containerEl.createEl("h3", { text: "Infras" });
+    new Setting(containerEl).setName("Infras folder")
+      .setDesc("Root folder shown in the Infras dashboard. Manager follows renames and moves in Obsidian.")
+      .addText(text => addVaultFolderSetting(this.app, text, this.plugin.settings.infrasFolder, DEFAULT_INFRAS_FOLDER,
+        value => this.plugin.setInfrasFolder(value)));
+    containerEl.createEl("h3", { text: "Mindsets" });
+    const root = this.app.vault.getAbstractFileByPath("🍵 Mindsets");
+    if (root instanceof TFolder) {
+      const folders = root.children.filter((child): child is TFolder => child instanceof TFolder)
+        .map(folder => folder.name).sort((a, b) => a.localeCompare(b));
+      const enableFolderToggle = new Map<string, () => void>();
+      for (const missing of this.plugin.settings.mindsetsManagedFolders?.filter(folder => !folders.includes(folder)) ?? []) {
+        const setting = new Setting(containerEl).setName(missing).setDesc("Mindsets folder missing.");
+        setting.addDropdown(dropdown => {
+          dropdown.addOption("", "Choose replacement");
+          for (const folder of folders) dropdown.addOption(folder, folder);
+          dropdown.onChange(async value => {
+            if (!value) return;
+            const selected = this.plugin.settings.mindsetsManagedFolders ?? [];
+            this.plugin.settings.mindsetsManagedFolders = [...new Set(selected.map(folder => folder === missing ? value : folder))];
+            await this.plugin.saveSettings();
+            setting.settingEl.remove();
+            enableFolderToggle.get(value)?.();
+          });
+        });
+      }
+      for (const folder of folders) {
+        new Setting(containerEl).setName(folder).setDesc("Show this folder in Mindsets.")
+          .addToggle(toggle => {
+            enableFolderToggle.set(folder, () => toggle.setValue(true));
+            toggle.setValue(this.plugin.settings.mindsetsManagedFolders?.includes(folder) ?? true).onChange(async enabled => {
+              const selected = new Set(this.plugin.settings.mindsetsManagedFolders ?? folders);
+              if (enabled) selected.add(folder);
+              else selected.delete(folder);
+              this.plugin.settings.mindsetsManagedFolders = [...selected];
+              await this.plugin.saveSettings();
+            });
+          });
+      }
+    }
+    containerEl.createEl("h3", { text: "Organizer" });
+    this.renderRootNoteTargets(containerEl);
     navigation.addPage(containerEl, "Property rules", "Route root-level notes by matching frontmatter references.",
       page => this.renderRelationMappings(page));
-    this.renderRootNoteTargets(containerEl);
+    navigation.addPage(containerEl, "Embedded image rules", "Choose destinations for images embedded in notes.",
+      page => this.renderImageMappings(page, this.plugin.settings.embeddedImageFolderMappings, "Embedded image rule",
+        "Rules are saved in config/organizer-rules.json.", () => this.plugin.saveEmbeddedImageFolderMappings()));
+    navigation.addPage(containerEl, "Cover image rules", "Choose destinations for note cover images.",
+      page => this.renderImageMappings(page, this.plugin.settings.folderMappings, "Cover image rule",
+        "Map a note folder to a destination for its root-level cover images.", () => this.plugin.saveSettings()));
+  }
+
+  private renderOrganizerSettings(containerEl: HTMLElement): void {
     containerEl.createEl("h3", { text: "Image organization" });
     new Setting(containerEl)
       .setName("Cover property")
@@ -552,12 +729,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .setName("Image organization source")
       .setDesc("Only image files stored directly in the vault root are organized. Images already inside folders are skipped.");
 
-    navigation.addPage(containerEl, "Embedded image rules", "Choose destinations for images embedded in notes.",
-      page => this.renderImageMappings(page, this.plugin.settings.embeddedImageFolderMappings, "Embedded image rule",
-        "Rules are saved in config/organizer-rules.json.", () => this.plugin.saveEmbeddedImageFolderMappings()));
-    navigation.addPage(containerEl, "Cover image rules", "Choose destinations for note cover images.",
-      page => this.renderImageMappings(page, this.plugin.settings.folderMappings, "Cover image rule",
-        "Map a note folder to a destination for its root-level cover images.", () => this.plugin.saveSettings()));
+
   }
 
   private renderTextNormalizationSettings(containerEl: HTMLElement): void {
@@ -590,6 +762,13 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .addText((text) => addVaultFolderSetting(this.app, text, this.plugin.settings.timelineFolder, DEFAULT_TIMELINE_FOLDER, async (value) => {
         this.plugin.settings.timelineFolder = normalizeTimelineFolder(value);
         await this.plugin.saveSettings();
+      }));
+    navigation.addPage(containerEl, "Folder colors", "Set Timeline colors and emoji for notes in specific folders.",
+      page => renderFolderColorSettings(page, this.app, {
+        rules: this.plugin.settings.timelineFolderColors,
+        getColorsFolder: () => this.plugin.settings.timelineColorsFolder,
+        saveColorsFolder: folder => this.plugin.saveTimelineColorSettings({ timelineColorsFolder: folder }),
+        saveRules: () => this.plugin.saveTimelineColorSettings({ timelineFolderColors: this.plugin.settings.timelineFolderColors })
       }));
   }
 
@@ -654,7 +833,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
   }
 
   private renderMetadataSettings(containerEl: HTMLElement, navigation: RuleSettingsNavigation): void {
-    navigation.addPage(containerEl, "Catalog credentials", "Configure IGDB and TMDB access.",
+    navigation.addPage(containerEl, "Catalog credentials", "Configure IGDB access.",
       page => this.renderCatalogCredentialSettings(page));
     containerEl.createEl("h3", { text: "Result preferences" });
     new Setting(containerEl)
@@ -662,13 +841,6 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .setDesc("Show a result picker whenever a catalog search has more than one match.")
       .addToggle((toggle) => toggle.setValue(this.plugin.settings.alwaysAskWhenMultiple).onChange(async (value) => {
         this.plugin.settings.alwaysAskWhenMultiple = value;
-        await this.plugin.saveSettings();
-      }));
-    new Setting(containerEl)
-      .setName("Use Traditional Chinese for aliases")
-      .setDesc("Prefer Hong Kong, Taiwan, or Traditional Chinese titles when catalog data provides them.")
-      .addToggle((toggle) => toggle.setValue(this.plugin.settings.aliasesInTraditionalChinese).onChange(async (value) => {
-        this.plugin.settings.aliasesInTraditionalChinese = value;
         await this.plugin.saveSettings();
       }));
   }
@@ -695,19 +867,5 @@ class ObsidianEveSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
-    new Setting(containerEl)
-      .setName("TMDB API Key (v3 auth)")
-      .setDesc("Required to fill metadata for movie notes with type: [[🎬]].")
-      .addText((text) => {
-        text.inputEl.type = "password";
-        text.setValue(this.plugin.settings.tmdbApiKey).onChange(async (value) => {
-          this.plugin.settings.tmdbApiKey = value.trim();
-          await this.plugin.saveSettings();
-        });
-      });
-    containerEl.createEl("p", {
-      cls: "setting-item-description obsidian-eve-settings-attribution",
-      text: "This product uses the TMDB API but is not endorsed or certified by TMDB."
-    });
   }
 }
