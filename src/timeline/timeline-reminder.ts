@@ -19,7 +19,7 @@ function colorHex(value: string | undefined, document: Document): string {
   return alpha ? [red, green, blue].map(component => component.toString(16).padStart(2, "0")).join("") : "";
 }
 
-interface SavedReminder {
+interface Reminder {
   title: string;
   color: string;
   startedAt: number;
@@ -44,12 +44,6 @@ export class TimelineReminder {
     return Platform.isDesktopApp && Platform.isMacOS;
   }
 
-  private get storageKey(): string {
-    const adapter = this.plugin.app.vault.adapter;
-    const vault = adapter instanceof FileSystemAdapter ? adapter.getBasePath() : this.plugin.app.vault.getName();
-    return "obsidian-manager:timeline-reminder:" + vault;
-  }
-
   private async startLatestToday(): Promise<void> {
     if (!this.active || this.process) return;
     const revision = this.revision;
@@ -68,31 +62,33 @@ export class TimelineReminder {
     path = "", relatedNotes: readonly string[] = []): void {
     if (!this.active || !this.supported) return;
     const { folder, rules } = this.getTimelineColors();
-    const color = timelineNoteColor(this.plugin.app, activity, path, this.notes.monthlyPath(day), relatedNotes, rules, folder)
+    const color = timelineNoteColor(this.plugin.app, activity, path, this.notes.dailyPath(day), relatedNotes, rules, folder)
       ?? source.ownerDocument.defaultView?.getComputedStyle(source).getPropertyValue("--interactive-accent").trim();
     const title = Array.from(activity
       .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, path: string, alias?: string) => alias ?? path)
       .replace(/[\s\u0000]+/g, " ").trim()).slice(0, 180).join("");
     if (!title) return;
     const reminder = { title, color: colorHex(color, source.ownerDocument), startedAt };
-    window.localStorage.setItem(this.storageKey, JSON.stringify(reminder));
     this.openWindow(reminder);
   }
 
-  reopen(): "opened" | "stopped" | "missing" {
-    if (this.process) return "opened";
-    const stored = window.localStorage.getItem(this.storageKey);
-    if (stored === "stopped") return "stopped";
-    if (!stored) return "missing";
-    const reminder: Partial<SavedReminder> | null = JSON.parse(stored);
-    if (!reminder || typeof reminder.title !== "string" || !reminder.title
-      || typeof reminder.color !== "string" || typeof reminder.startedAt !== "number"
-      || !Number.isFinite(reminder.startedAt) || reminder.startedAt <= 0) return "missing";
-    this.openWindow({ title: reminder.title, color: reminder.color, startedAt: reminder.startedAt });
-    return "opened";
+  async reopen(source: HTMLElement): Promise<void> {
+    if (!this.active || !this.supported) return;
+    const revision = ++this.revision;
+    try {
+      const latest = await this.notes.latestLog();
+      if (!this.active || revision !== this.revision) return;
+      if (!latest?.detail) {
+        new Notice("No Timeline log is available for the reminder.");
+        return;
+      }
+      this.start(latest.detail, localDay(new Date(latest.time)), source, latest.time, latest.path, latest.relatedNotes);
+    } catch {
+      if (this.active && revision === this.revision) new Notice("Could not reopen the Timeline Reminder.");
+    }
   }
 
-  private openWindow(reminder: SavedReminder): void {
+  private openWindow(reminder: Reminder): void {
     const adapter = this.plugin.app.vault.adapter;
     if (!this.supported || !(adapter instanceof FileSystemAdapter)) return;
     const { join }: typeof import("path") = require("path");
@@ -102,10 +98,8 @@ export class TimelineReminder {
 
     this.revision++;
     this.closeWindow();
-    const child = spawn(executable, [reminder.color, String(reminder.startedAt / 1000)], { stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(executable, [reminder.color, String(reminder.startedAt / 1000)], { stdio: ["pipe", "ignore", "ignore"] });
     this.process = child;
-    let output = "";
-    child.stdout?.on("data", (chunk: Buffer) => { output += chunk.toString(); });
     child.on("error", () => {
       if (this.process !== child) return;
       this.closeWindow();
@@ -114,10 +108,7 @@ export class TimelineReminder {
     child.on("close", code => {
       if (this.process !== child) return;
       this.process = undefined;
-      if (output.trim() === "stopped") {
-        try { window.localStorage.setItem(this.storageKey, "stopped"); }
-        catch { new Notice("Could not save the stopped state of the Timeline Reminder."); }
-      } else if (code) new Notice("The Timeline Reminder closed unexpectedly.");
+      if (code) new Notice("The Timeline Reminder closed unexpectedly.");
     });
     child.stdin?.on("error", () => {
       if (this.process !== child) return;

@@ -41,15 +41,46 @@ function dailyNoteOptions(app: App): Required<Pick<DailyNoteOptions, "folder" | 
   };
 }
 
+function fileDailyNoteDay(app: App, file: TFile, options: ReturnType<typeof dailyNoteOptions>): string | undefined {
+  if (!isDailyNote(app.metadataCache.getFileCache(file)?.frontmatter ?? {})) return undefined;
+  const basename = file.basename || file.path.split("/").pop()?.replace(/\.md$/i, "") || "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(basename)) return basename;
+  const folder = options.folder ? options.folder.replace(/\\/g, "/").replace(/\/+$/, "") + "/" : "";
+  const relative = folder && file.path.startsWith(folder) ? file.path.slice(folder.length) : file.path;
+  const withoutExtension = relative.replace(/\.md$/i, "");
+  const format = relative.includes("/") ? options.format : options.format.split("/").pop() || "YYYY-MM-DD";
+  const parsed = window.moment(withoutExtension, format, true);
+  return parsed.isValid() ? parsed.format("YYYY-MM-DD") : undefined;
+}
+
+export function dailyNoteDay(app: App, file: TFile): string | undefined {
+  return fileDailyNoteDay(app, file, dailyNoteOptions(app));
+}
+
+export function dailyNoteFilePath(app: App, day: string): string {
+  const options = dailyNoteOptions(app);
+  const date = window.moment(day, "YYYY-MM-DD", true);
+  if (!date.isValid()) throw new Error("Choose a valid daily note date.");
+  const filename = date.format(options.format);
+  return normalizePath(`${options.folder ? `${options.folder}/` : ""}${filename}.md`);
+}
+
 export function findDailyNotesForDay(app: App, day: string): TFile[] {
   const options = dailyNoteOptions(app);
-  const filenameFormat = options.format.split("/").pop() || "YYYY-MM-DD";
-  return app.vault.getMarkdownFiles().filter(file => {
-    if (!isDailyNote(app.metadataCache.getFileCache(file)?.frontmatter ?? {})) return false;
-    if (file.basename === day) return true;
-  const parsed = window.moment(file.basename, filenameFormat, true);
-    return parsed.isValid() && parsed.format("YYYY-MM-DD") === day;
-  });
+  return app.vault.getMarkdownFiles().filter(file => fileDailyNoteDay(app, file, options) === day);
+}
+
+export function findDailyNotesInRange(app: App, start: string, end: string): Map<string, TFile[]> {
+  const result = new Map<string, TFile[]>();
+  const options = dailyNoteOptions(app);
+  for (const file of app.vault.getMarkdownFiles()) {
+    const day = fileDailyNoteDay(app, file, options);
+    if (!day || day < start || day >= end) continue;
+    const notes = result.get(day) ?? [];
+    notes.push(file);
+    result.set(day, notes);
+  }
+  return result;
 }
 
 function applyDailyNoteTemplate(source: string, day: string, filename: string, format: string): string {
@@ -88,7 +119,7 @@ export async function openOrCreateDailyNote(app: App, day: string): Promise<TFil
   const date = window.moment(day, "YYYY-MM-DD", true);
   if (!date.isValid()) throw new Error("Choose a valid daily note date.");
   const filename = date.format(options.format);
-  const path = normalizePath(`${options.folder ? `${options.folder}/` : ""}${filename}.md`);
+  const path = dailyNoteFilePath(app, day);
   const existing = app.vault.getAbstractFileByPath(path);
   if (existing instanceof TFile) throw new Error(`A note already exists at ${path}, but it is not marked as a daily note.`);
 

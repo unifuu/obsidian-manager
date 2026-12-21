@@ -146,7 +146,7 @@ export class FocusReviewPanel extends Component {
     for (const { key, day, entry } of [...intervals].sort((a, b) => a.entry.time - b.entry.time)) {
       if (colors.has(key)) continue;
       const color = timelineNoteColor(this.app, entry.detail ?? entry.display ?? "", entry.path,
-        this.notes.monthlyPath(day), entry.relatedNotes, rules, folder);
+        this.notes.dailyPath(day), entry.relatedNotes, rules, folder);
       if (color) colors.set(key, color);
     }
     const neutral = "var(--text-faint)";

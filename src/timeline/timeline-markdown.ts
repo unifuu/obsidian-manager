@@ -117,20 +117,20 @@ export function updateTimelineMarkdown(source: string, activity: NoteActivity[],
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
       continue;
     }
-    if (!fence && /^##[ \t]+⏳[ \t]*Timeline[ \t]*#*\s*$/i.test(line)) target ??= { start, end: offset };
+    if (!fence && /^##[ \t]+⏳[ \t]*Timelines?[ \t]*#*\s*$/i.test(line)) target ??= { start, end: offset };
     if (!fence && /^##[ \t]+Timeline[ \t]*#*\s*$/i.test(line)) legacy ??= { start, end: offset };
   }
   const destination = target ?? legacy;
   if (destination) {
     const heading = source.slice(destination.start, destination.end);
-    const name = target ? heading : heading.replace(/Timeline/i, "⏳ Timeline");
+    const name = target ? heading : heading.replace(/Timeline/i, "⏳ Timelines");
     if (oldStart >= destination.end && !source.slice(destination.end, oldStart).trim()) {
       return original.slice(0, destination.start) + name + original.slice(destination.end, oldStart) + block
         + original.slice(original.indexOf(close, oldStart) + close.length);
     }
     return source.slice(0, destination.start) + name + (name.endsWith("\n") ? "" : eol) + eol + block + eol + eol + source.slice(destination.end);
   }
-  return source + (source && !source.endsWith(eol) ? eol : "") + (source ? eol : "") + "## ⏳ Timeline" + eol + eol + block + eol;
+  return source + (source && !source.endsWith(eol) ? eol : "") + (source ? eol : "") + "## ⏳ Timelines" + eol + eol + block + eol;
 }
 
 /** Parse the editable visible text; the marker supplies source identity only. */

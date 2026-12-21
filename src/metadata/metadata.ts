@@ -1,11 +1,16 @@
-import { preferredTraditionalChineseTitle, publishedTraditionalChineseGameTitle } from "./traditional-chinese";
+import { isMediaNote } from "../media-library/matching";
+import { preferredTraditionalChineseTitle, publishedTraditionalChineseGameTitle, toTraditional } from "./traditional-chinese";
 import { gameBannerUrl, type GameImage } from "./game-banner";
 import { App, FuzzyMatch, FuzzySuggestModal, Notice, requestUrl, TFile } from "obsidian";
 import { resolveSeriesNoteName, SERIES_OPTIONS_FOLDER } from "./series-reference";
 import { mergeGameSearchResults, normalizedGameTitle } from "./game-search-ranking";
 import { primaryBookOriginCountryId } from "./book-origin";
 
+import { TMDBClient, type TMDBMovieCandidate, type TMDBMovieDetails } from "./tmdb";
+import { normalizeMovieOriginCountry } from "./movie-origin";
+
 export interface MetadataSettings {
+  tmdbApiKey: string;
   twitchClientId: string;
   twitchClientSecret: string;
   accessToken: string;
@@ -15,6 +20,7 @@ export interface MetadataSettings {
 }
 
 export const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
+  tmdbApiKey: "",
   twitchClientId: "",
   twitchClientSecret: "",
   accessToken: "",
@@ -25,6 +31,7 @@ export const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
 
 export function normalizeMetadataSettings(source: Partial<MetadataSettings> | null | undefined): MetadataSettings {
   return {
+    tmdbApiKey: typeof source?.tmdbApiKey === "string" ? source.tmdbApiKey : "",
     twitchClientId: typeof source?.twitchClientId === "string" ? source.twitchClientId : "",
     twitchClientSecret: typeof source?.twitchClientSecret === "string" ? source.twitchClientSecret : "",
     accessToken: typeof source?.accessToken === "string" ? source.accessToken : "",
@@ -35,14 +42,14 @@ export function normalizeMetadataSettings(source: Partial<MetadataSettings> | nu
 }
 
 type Game = {
+  artworks?: GameImage[];
+  screenshots?: GameImage[];
   id: number;
   name: string;
   game_type?: number;
   version_parent?: number;
   first_release_date?: number;
   cover?: { image_id: string };
-  artworks?: GameImage[];
-  screenshots?: GameImage[];
   platforms?: { name: string }[];
   collection?: { name: string };
   franchises?: { name: string }[];
@@ -75,6 +82,26 @@ type WikidataEntityResponse = {
 type WikidataClaim = {
   mainsnak?: { datavalue?: { value?: unknown } };
   qualifiers?: Record<string, Array<{ datavalue?: { value?: unknown } }>>;
+};
+
+type Anime = {
+  id: number;
+  title: { romaji?: string; english?: string; native?: string };
+  seasonYear?: number;
+  format?: string;
+  episodes?: number;
+  coverImage?: { large?: string };
+  startDate?: { year?: number; month?: number; day?: number };
+  countryOfOrigin?: string;
+  synonyms?: string[];
+  studios?: { nodes?: { name: string; isAnimationStudio: boolean }[] };
+};
+
+type BangumiAnime = {
+  id: number;
+  name?: string;
+  name_cn?: string;
+  images?: { large?: string; common?: string; medium?: string };
 };
 
 type GoogleBooksVolume = {
@@ -112,7 +139,9 @@ type OpenLibraryBook = {
 };
 
 const GAME_TYPE = "[[🎮]]";
+const ANIME_TYPE = "[[📺]]";
 const BOOK_TYPE = "[[📚]]";
+const MOVIE_TYPE = "[[🎬]]";
 const COUNTRY_OPTIONS_FOLDER = "☁️ Infras/Options/Countries";
 const COUNTRY: Record<number, Country> = {
   840: { code: "US", name: "United States" }, 392: { code: "JP", name: "Japan" }, 826: { code: "GB", name: "United Kingdom" },
@@ -121,6 +150,11 @@ const COUNTRY: Record<number, Country> = {
   344: { code: "HK", name: "Hong Kong" }, 702: { code: "SG", name: "Singapore" }, 616: { code: "PL", name: "Poland" },
   528: { code: "NL", name: "Netherlands" }, 643: { code: "RU", name: "Russia" }
 };
+const ANIME_COUNTRY: Record<string, string> = {
+  JP: "[[🇯🇵 Japan]]", CN: "[[🇨🇳 China]]", KR: "[[🇰🇷 South Korea]]",
+  TW: "[[🇹🇼 Taiwan]]", US: "[[🇺🇸 United States]]", GB: "[[🇬🇧 United Kingdom]]"
+};
+
 function languageLabel(language: string | undefined): string | undefined {
   if (language === "en" || language === "eng") return "English";
   return language;
@@ -227,23 +261,62 @@ class ChoiceModal<T extends { label: string; description?: string; coverUrl?: st
 
 export class MetadataFiller {
   private countries: Promise<Country[]> | null = null;
+  private tmdb: TMDBClient;
 
   constructor(
     private app: App,
     private getSettings: () => MetadataSettings,
     private saveSettings: () => Promise<void>
   ) {
+    this.tmdb = new TMDBClient(() => this.getSettings().tmdbApiKey);
   }
 
   async fill(file: TFile): Promise<void> {
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    const type = first(frontmatter.type);
-    const typeId = type?.trim().replace(/^\[\[|\]\]$/g, "").split("|", 1)[0].trim();
-    const title = typeof frontmatter.title === "string" ? frontmatter.title.trim() : "";
-    if (!title) return void new Notice("This note has no title yet, so metadata search cannot run.");
-    if (type === GAME_TYPE || typeId === "🎮") return void await this.fillGame(file, title);
-    if (type === BOOK_TYPE || typeId === "📚") return void await this.fillBook(file, title);
-    new Notice(`Unsupported note type. Use ${GAME_TYPE} for games or ${BOOK_TYPE} for books.`);
+    const title = first(frontmatter.title)?.trim() || file.basename;
+    if (isMediaNote(frontmatter, "game")) return void await this.fillGame(file, title);
+    if (isMediaNote(frontmatter, "anime")) return void await this.fillAnime(file, title);
+    if (isMediaNote(frontmatter, "book")) return void await this.fillBook(file, title);
+    if (isMediaNote(frontmatter, "movie")) return void await this.fillMovie(file, title);
+    new Notice(`Unsupported note type. Use ${GAME_TYPE} for games, ${ANIME_TYPE} for anime, ${BOOK_TYPE} for books, or ${MOVIE_TYPE} for movies.`);
+  }
+
+  private async fillMovie(file: TFile, title: string): Promise<void> {
+    const notice = new Notice(`Searching TMDB for "${title}"…`, 0);
+    try {
+      const movies = await this.tmdb.searchMovies(title);
+      notice.hide();
+      if (!movies.length) return void new Notice(`No movie matching "${title}" was found on TMDB.`);
+      const choose = (movie: TMDBMovieCandidate) => void this.applyMovie(file, movie);
+      if (movies.length === 1 || !this.getSettings().alwaysAskWhenMultiple) choose(movies[0]);
+      else new ChoiceModal(this.app, movies, choose, "Choose the correct movie…").open();
+    } catch (error) {
+      notice.hide();
+      console.error(error);
+      new Notice(`TMDB query failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async applyMovie(file: TFile, movie: TMDBMovieCandidate): Promise<void> {
+    const notice = new Notice("Fetching TMDB details…", 0);
+    try {
+      const details = await this.tmdb.getMovieDetails(movie.id);
+      notice.hide();
+      const fields: Record<string, unknown> = {};
+      const origin = await this.movieCountryOrigin(details);
+      if (origin) fields.origin = origin;
+      if (details.directors?.length) fields.director = details.directors.map(wiki);
+      const series = details.series ? this.seriesReference(details.series) : undefined;
+      if (series) fields.series = series;
+      if (details.released) fields.released = details.released;
+      if (details.cover) fields.cover = details.cover;
+      if (this.getSettings().aliasesInTraditionalChinese && details.aliases?.length) fields.aliases = details.aliases;
+      await this.applyEmptyFields(file, fields, `Matched "${movie.label}"`);
+    } catch (error) {
+      notice.hide();
+      console.error(error);
+      new Notice(`Could not load movie details: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private async fillBook(file: TFile, title: string): Promise<void> {
@@ -268,6 +341,14 @@ export class MetadataFiller {
       if (matchingBook?.fields.cover && !fields.cover) fields.cover = matchingBook.fields.cover;
     } catch (error) {
       console.warn(`Could not find a cover for "${candidate.label}" on Open Library.`, error);
+    }
+    if (this.getSettings().aliasesInTraditionalChinese) {
+      try {
+        const alias = await this.traditionalChineseBookAlias(candidate.label);
+        if (alias) fields.aliases = [alias];
+      } catch (error) {
+        console.warn(`Could not find a Traditional Chinese title for "${candidate.label}".`, error);
+      }
     }
     try {
       const origin = await this.findBookOrigin(candidate.label) ?? await this.findAuthorOrigin(candidate.authors);
@@ -358,6 +439,16 @@ export class MetadataFiller {
     const description = kind === "game" ? /\b(?:video game|expansion|downloadable content)\b/i : /\b(?:novel|book|literary work)\b/i;
     return exactMatches.find((candidate) => description.test(candidate.description ?? ""))?.id
       ?? exactMatches[0]?.id;
+  }
+
+  private async traditionalChineseBookAlias(title: string): Promise<string | undefined> {
+    const workId = await this.findWikidataWork(title);
+    if (!workId) return undefined;
+    const response = await requestUrl({
+      url: `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: "wbgetentities", ids: workId, props: "labels", languages: "zh-hk|zh-tw|zh-hant|zh", format: "json", origin: "*" }).toString()}`,
+      method: "GET"
+    });
+    return preferredTraditionalChineseTitle((response.json as WikidataEntityResponse).entities?.[workId]?.labels);
   }
 
   private async findWikidataAuthor(name: string): Promise<string | undefined> {
@@ -535,6 +626,14 @@ export class MetadataFiller {
     return country ? await this.createCountryOrigin(country) : undefined;
   }
 
+  private async movieCountryOrigin(movie: TMDBMovieDetails): Promise<string | undefined> {
+    if (!movie.originCountryCode) return undefined;
+    const source = { code: movie.originCountryCode, name: movie.originCountryName ?? movie.originCountryCode };
+    const normalized = normalizeMovieOriginCountry(source);
+    const country = Object.values(COUNTRY).find((item) => item.code === normalized.code) ?? normalized;
+    return country ? await this.createCountryOrigin(country) : undefined;
+  }
+
   private seriesReference(series: string): string | undefined {
     const noteName = resolveSeriesNoteName(series, this.app.vault.getFiles()
       .filter((file) => file.extension === "md" && file.path.startsWith(`${SERIES_OPTIONS_FOLDER}/`))
@@ -577,6 +676,121 @@ export class MetadataFiller {
     if (value.includes("playstation") || value === "psp" || value.includes("ps vita")) return "PlayStation";
     if (value.includes("windows")) return "Windows";
     return undefined;
+  }
+
+  private async fillAnime(file: TFile, title: string): Promise<void> {
+    const notice = new Notice(`Searching AniList for "${title}"…`, 0);
+    try {
+      const response = await requestUrl({
+        url: "https://graphql.anilist.co",
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          query: `query ($search: String) { Page(perPage: 10) { media(search: $search, type: ANIME, sort: SEARCH_MATCH) { id format seasonYear title { romaji english native } coverImage { large } } } }`,
+          variables: { search: title }
+        })
+      });
+      const anime = ((response.json as { data?: { Page?: { media?: Anime[] } }; errors?: { message: string }[] }).data?.Page?.media ?? []);
+      notice.hide();
+      if (!anime.length) return void new Notice(`No anime matching "${title}" was found on AniList.`);
+      const label = (item: Anime) => item.title.english ?? item.title.romaji ?? item.title.native ?? String(item.id);
+      const choose = (item: Anime) => void this.applyAnime(file, item.id, title);
+      if (anime.length === 1 || !this.getSettings().alwaysAskWhenMultiple) choose(anime[0]);
+      else new ChoiceModal(this.app, anime.map((item) => ({
+        ...item,
+        label: label(item),
+        description: [item.format, item.seasonYear, item.title.native].filter(Boolean).join(" · "),
+        coverUrl: item.coverImage?.large
+      })), choose, "Choose the correct anime…").open();
+    } catch (error) {
+      notice.hide(); console.error(error); new Notice(`AniList query failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async applyAnime(file: TFile, id: number, searchTitle: string): Promise<void> {
+    try {
+      const response = await requestUrl({
+        url: "https://graphql.anilist.co",
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          query: `query ($id: Int) { Media(id: $id, type: ANIME) { id episodes title { romaji english native } coverImage { large } startDate { year month day } countryOfOrigin synonyms studios { nodes { name isAnimationStudio } } } }`,
+          variables: { id }
+        })
+      });
+      const anime = (response.json as { data?: { Media?: Anime } }).data?.Media;
+      if (!anime) throw new Error("AniList returned no details.");
+      const fields: Record<string, unknown> = {};
+      const studios = anime.studios?.nodes ?? [];
+      const animationStudios = studios.filter((studio) => studio.isAnimationStudio);
+      const studioNames = [...new Set((animationStudios.length ? animationStudios : studios).map((studio) => studio.name).filter(Boolean))];
+      if (studioNames.length) fields.studio = studioNames.map(wiki);
+      if (anime.countryOfOrigin && ANIME_COUNTRY[anime.countryOfOrigin]) fields.origin = ANIME_COUNTRY[anime.countryOfOrigin];
+      if (anime.episodes) fields.episodes = anime.episodes;
+      if (anime.startDate?.year) fields.released = `${anime.startDate.year}-${String(anime.startDate.month ?? 1).padStart(2, "0")}-${String(anime.startDate.day ?? 1).padStart(2, "0")}`;
+      const bangumi = await this.findBangumiAnime([searchTitle, anime.title.english, anime.title.romaji, anime.title.native]);
+      const bangumiCover = bangumi?.images?.large ?? bangumi?.images?.common ?? bangumi?.images?.medium;
+      if (bangumiCover) fields.cover = bangumiCover.replace(/^http:/, "https:");
+      else if (anime.coverImage?.large) fields.cover = anime.coverImage.large;
+      const alias = anime.title.native ?? anime.title.romaji ?? anime.title.english;
+      if (alias) {
+        const chineseTitle = this.getSettings().aliasesInTraditionalChinese ? bangumi?.name_cn?.trim() : undefined;
+        fields.aliases = [chineseTitle ?? (this.getSettings().aliasesInTraditionalChinese ? toTraditional(alias) : alias)];
+      }
+      await this.applyEmptyFields(file, fields, `Matched "${anime.title.english ?? anime.title.romaji ?? anime.title.native ?? id}"`);
+    } catch (error) {
+      console.error(error); new Notice(`Could not load anime details: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async findBangumiAnime(titles: Array<string | undefined>): Promise<BangumiAnime | undefined> {
+    for (const title of titles) {
+      if (!title?.trim()) continue;
+      try {
+        const response = await requestUrl({
+          url: "https://api.bgm.tv/v0/search/subjects",
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keyword: title, filter: { type: [2] }, limit: 10 })
+        });
+        const subjects = (response.json as { data?: BangumiAnime[] }).data ?? [];
+        const normalizedTitles = titles
+          .filter((candidate): candidate is string => Boolean(candidate?.trim()))
+          .map(normalizedTitle);
+        const match = subjects
+          .map((subject) => ({
+            subject,
+            score: Math.max(...[subject.name, subject.name_cn].flatMap((candidate) => {
+              if (!candidate?.trim()) return [0];
+              const normalizedCandidate = normalizedTitle(candidate);
+              return normalizedTitles.map((expected) => normalizedCandidate === expected ? 100 : normalizedCandidate.includes(expected) || expected.includes(normalizedCandidate) ? 10 : 0);
+            }))
+          }))
+          .sort((left, right) => right.score - left.score)[0]?.subject;
+        if (!match) continue;
+        try {
+          const details = await requestUrl({
+            url: `https://api.bgm.tv/v0/subjects/${match.id}`,
+            method: "GET"
+          });
+          const subject = details.json as BangumiAnime;
+          if (subject?.id) return this.normalizeBangumiAnime(subject);
+        } catch (error) {
+          console.warn(`Could not load Bangumi details for "${title}".`, error);
+        }
+        return this.normalizeBangumiAnime(match);
+      } catch (error) {
+        console.warn(`Could not find Bangumi metadata for "${title}".`, error);
+      }
+    }
+    return undefined;
+  }
+
+  private normalizeBangumiAnime(subject: BangumiAnime): BangumiAnime {
+    return {
+      ...subject,
+      name_cn: subject.name_cn ? toTraditional(subject.name_cn.trim()) : undefined
+    };
   }
 
   private async applyEmptyFields(file: TFile, fields: Record<string, unknown>, prefix: string): Promise<void> {

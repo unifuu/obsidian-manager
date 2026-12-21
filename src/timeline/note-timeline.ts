@@ -6,6 +6,7 @@ import { DEFAULT_TIMELINE_FOLDER, TimelineNotes } from "./timeline-notes";
 import type { CalendarItem } from "./calendar-timeline";
 
 import { snapshot, Snapshot } from "./timeline-changes";
+import type { FrequentTimelineLog } from "./frequent-timeline-logs";
 
 export interface NoteActivity { time: number; endTime?: number; path: string; kind: "Created" | "Updated" | "Renamed" | "Checked" | "Reopened" | "Logged"; detail?: string; relatedNotes?: readonly string[]; sequence?: number; display?: string; allDay?: boolean; label?: string; sourceRow?: string; originalDetail?: string; }
 
@@ -18,7 +19,7 @@ export class NoteTimeline {
   private finishEdit?: (file: TFile, content: string) => void;
   private readonly markdown: TimelineNotes;
   constructor(private plugin: Plugin, getTimelineFolder: () => string = () => DEFAULT_TIMELINE_FOLDER) {
-    this.markdown = new TimelineNotes(plugin.app, getTimelineFolder);
+    this.markdown = new TimelineNotes(plugin.app, getTimelineFolder, (file, transform) => this.processManagedWrite(file, transform));
     const { vault, workspace } = plugin.app;
     let active = true;
     plugin.register(() => { active = false; });
@@ -35,7 +36,16 @@ export class NoteTimeline {
             await adapter.rename(path, path + ".migrated");
           }
         }
-      }).catch(() => { new Notice("Could not migrate all timeline logs. Existing logs are preserved for retry on reload."); });
+        const migration = await this.markdown.migrateArchive();
+        if (migration.notesMoved) {
+          new Notice(migration.folderRemoved
+            ? `Moved Timeline history into daily notes and removed the old Timeline folder (${migration.notesMoved} day${migration.notesMoved === 1 ? "" : "s"}).`
+            : `Moved Timeline history into daily notes (${migration.notesMoved} day${migration.notesMoved === 1 ? "" : "s"}).`);
+        }
+      }).catch(error => {
+        new Notice("Could not move all Timeline history into daily notes. The old Timeline archive was kept. "
+          + (error instanceof Error ? error.message : String(error)));
+      });
       const snapshots = this.snapshots;
       const prime = async (file: TFile) => {
         const path = file.path;
@@ -67,7 +77,7 @@ export class NoteTimeline {
       }));
       plugin.registerEvent(plugin.app.metadataCache.on("changed", (file, content) => {
         if (this.markdown.ignores(file.path)) {
-          this.notifyMonth(file.path);
+          this.notifyPath(file.path);
           return;
         }
         if (this.dashboardEdits.has(file)) return;
@@ -91,17 +101,17 @@ export class NoteTimeline {
         for (const [file, content] of drafts) finish(file, content);
       });
       plugin.registerEvent(vault.on("create", file => {
-        if (file instanceof TFile && file.extension === "md") { this.notifyMonth(file.path); void prime(file); }
+        if (file instanceof TFile && file.extension === "md") { this.notifyPath(file.path); void prime(file); }
       }));
       plugin.registerEvent(vault.on("rename", (file, oldPath) => {
         if (!(file instanceof TFile)) return;
         const previous = snapshots.get(oldPath);
         snapshots.delete(oldPath);
         if (previous) snapshots.set(file.path, previous);
-        this.notifyMonth(oldPath);
-        this.notifyMonth(file.path);
+        this.notifyPath(oldPath);
+        this.notifyPath(file.path);
       }));
-      plugin.registerEvent(vault.on("delete", file => { this.notifyMonth(file.path); snapshots.delete(file.path); if (file instanceof TFile) drafts.delete(file); }));
+      plugin.registerEvent(vault.on("delete", file => { this.notifyPath(file.path); snapshots.delete(file.path); if (file instanceof TFile) drafts.delete(file); }));
       plugin.registerEvent(workspace.on("file-open", file => { finishClosedEditors(); if (file) void prime(file); }));
       const opened = workspace.getActiveFile();
       if (opened) void prime(opened);
@@ -113,13 +123,9 @@ export class NoteTimeline {
       })();
     });
   }
-  private notifyMonth(path: string): void {
-    const month = this.markdown.monthForPath(path);
-    if (!month) return;
-    for (let day = 1; day <= 31; day++) {
-      const date = month + "-" + String(day).padStart(2, "0");
-      this.listeners.forEach(notify => notify(date));
-    }
+  private notifyPath(path: string): void {
+    const day = this.markdown.dayForPath(path);
+    if (day) this.listeners.forEach(notify => notify(day));
   }
   private directory(): string {
     return (this.plugin.manifest.dir ?? this.plugin.app.vault.configDir + "/plugins/" + this.plugin.manifest.id) + "/timeline";
@@ -128,7 +134,25 @@ export class NoteTimeline {
     this.listeners.add(callback);
     return () => this.listeners.delete(callback);
   }
-  monthlyPath(day: string): string { return this.markdown.monthlyPath(day); }
+  dailyPath(day: string): string { return this.markdown.dailyPath(day); }
+
+  private async processManagedWrite(file: TFile, transform: (source: string) => string): Promise<void> {
+    if (this.dashboardEdits.has(file)) throw new Error("A managed note update is already in progress.");
+    this.dashboardEdits.add(file);
+    let before = "", after = "";
+    try {
+      await this.plugin.app.vault.process(file, source => {
+        before = source;
+        after = transform(source);
+        return after;
+      });
+      this.snapshots.set(file.path, snapshot(after));
+      this.finishEdit?.(file, after);
+    } finally {
+      this.dashboardEdits.delete(file);
+    }
+  }
+
   async read(day: string): Promise<NoteActivity[]> {
     await this.pending;
     return this.markdown.read(day);
@@ -141,21 +165,12 @@ export class NoteTimeline {
     await this.pending;
     return this.markdown.readRange(start, end);
   }
+  async frequentLogs(limit = 100): Promise<FrequentTimelineLog[]> {
+    await this.pending;
+    return this.markdown.frequentLogs(limit);
+  }
   async editTasks(file: TFile, transform: (source: string) => string): Promise<void> {
-    if (this.dashboardEdits.has(file)) throw new Error("Task edit already in progress");
-    this.dashboardEdits.add(file);
-    let before = "", after = "";
-    try {
-      await this.plugin.app.vault.process(file, source => {
-        before = source;
-        after = transform(source);
-        return after;
-      });
-      this.snapshots.set(file.path, snapshot(before));
-      this.finishEdit?.(file, after);
-    } finally {
-      this.dashboardEdits.delete(file);
-    }
+    await this.processManagedWrite(file, transform);
     await this.pending;
   }
   async jot(text: string, selection?: JottingTime): Promise<void> {

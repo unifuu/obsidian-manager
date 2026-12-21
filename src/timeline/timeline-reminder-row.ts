@@ -6,7 +6,7 @@ export interface TimelineReminderRow {
 }
 
 export function bindLatestReminderRow(
-  scope: Component, notes: NoteTimeline, reopen: (entry: NoteActivity, day: string, button: HTMLButtonElement) => void
+  scope: Component, notes: NoteTimeline, reopen: (button: HTMLButtonElement) => void
 ): TimelineReminderRow {
   let active = true;
   let revision = 0;
@@ -38,7 +38,7 @@ export function bindLatestReminderRow(
     bind(day, entry, button) {
       rows.set(day, { entry, button });
       setVisibility(entry, button);
-      button.onclick = () => reopen(entry, day, button);
+      button.onclick = () => reopen(button);
     }
   };
 }

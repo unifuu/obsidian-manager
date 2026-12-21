@@ -45,6 +45,8 @@ Set a note's `emoji` property to show it before links to that note in Reading vi
 
 Click the code icon in the ribbon or run **Open Devs** to browse the `💻 Devs` folder and its subfolders. Aliases always appear beneath the note title when present. Category pills appear only in **All notes**. Select a note to open it directly. Use the category sidebar or the dropdown in narrower panes to filter the list. Search matches note names, paths, categories, tags, and related-note metadata within the selected category. Search for `Scalability, Reliability` to match either keyword or `Scalability Reliability` to require both. Select **×** in the search field to clear the query. Switch between **A–Z** and **Recent** to sort by title or last edited, with the newest notes first by default. Categories come from the `category` property, with the folder or Uncategorized used when the property is empty.
 
+Saved Devs and Podcasts tabs recover if Obsidian restores them before the dashboard view is ready. Deferred tabs are repaired when opened.
+
 Use **New note** to create and open a Markdown note in the Devs folder. You can assign a category before creating it. Drag a note onto a category in the sidebar to add that category. The note keeps its existing categories, including one inferred from its folder. Notes with a `parent` link appear beneath their parent. Use the chevron on a parent row to collapse or expand its branch. Filters show matching notes with their ancestors and keep your unfiltered branch settings. Drag a note onto another note to set its parent. To add each note to the other's `related` property, click the link button on the first note, then click the link button on the second. Hover or focus a note to see connectors for its related notes in the current list. The tree guide already marks direct parent and child connections. To replace one category or create a new one, right-click, touch and hold, or press **Shift+F10** on the focused note and choose **Move to category**. These actions preserve the files' locations. Use **Undo** in the Devs header to revert the last parent, category, or related-link edit made in the open dashboard.
 
 Open an unresolved link such as `[[New Topic]]` from a note in Devs to create and open the linked note at the top level of the Devs folder. Manager looks for `💻 Dev.md`, `📇 Dev.md`, or `Dev.md` from the folder configured in Obsidian’s **Templates** settings. Links that already resolve and explicit folder paths use Obsidian’s usual behavior.
@@ -61,7 +63,13 @@ Use the cloud icon in the ribbon or run **Open Infras**. Enable its Dashboard sh
 
 Open **Books** or **Games** from the main Dashboard header, the ribbon, or the Command Palette. Each opens in its own workspace tab and uses the same game and book folders as Library. Set those folders under **Settings → Manager → Vault folders**.
 
-Games and Books show cover thumbnails beside note titles when cover artwork is available. Game rows show studio, tracked playtime, and DLC as chips below the title when those details are available. Creator, playtime, and DLC chips use distinct colors. Status uses a colored dot or a checkmark for completed items. Book rows show author chips below the title and use the same status indicators as Games. Both dashboards show origin flags before the title. Books can be filtered by category. Games has collapsible Platforms and Origins sections, both ordered by note count from highest to lowest. The filters can be used together. The DLC dropdown shows all entries, base games, or DLC only. Its status buttons are **All**, **Playing**, **Completed**, **On hold**, and **Not started**. Use the sidebar or the dropdown in a narrow pane, then combine that filter with status and search. Search includes titles, aliases, creators, tags, and related media metadata such as platform or origin. Sort by **A–Z** or **Recent**. Titles can wrap to two lines. The first alias appears beside the title. Open +N to see additional aliases. Metadata chips stay on one line below, and status and tracked chapter progress appear on the right. Use a row’s menu to update progress, manage its schedule, or fill metadata.
+Open **Anime**, **Movies**, or **Podcasts** from the ribbon or Command Palette. Devs and Podcasts recover stale dashboard tabs during workspace restoration or when opened from the ribbon or Command Palette. To add shortcuts to the Dashboard header, enable them under **Settings → Manager → Dashboard → Dashboard icons**.
+
+- **Anime** and **Movies** use the Games dashboard layout with cover thumbnails, aliases, creator chips, origins, status filters, and a Schedule panel. Both dashboards filter by series and origin. Anime shows episode progress. Movies offers **Mark watched** and **Reset status**. Both dashboards can fill metadata and edit plan dates.
+- **Podcasts** uses the Devs layout with category filters, aliases, A–Z and Recent sorting, parent and child notes, related notes, and undo for dashboard edits. Devs and Podcasts also remember their **Display aliases** setting per dashboard and use separate lines for the title, aliases, and category chips. Create podcast notes from the dashboard or browse existing notes in the configured Podcasts folder under **Settings → Manager → Vault folders**.
+
+
+Games and Books show cover thumbnails beside note titles when cover artwork is available. Game rows show studio, tracked playtime, and DLC as chips below the title when those details are available. Creator, playtime, and DLC chips use distinct colors. Book rows show author chips below the title and use the same status indicators as Games. Both dashboards show origin flags before the title. Books can be filtered by category. Games has collapsible Platforms, Series, and Origins filters. Series reads the game note’s `series` property. On dashboards with a filter sidebar, each section shows the five most frequent values and keeps the current selection visible. Use **…** to reveal the rest. The filters can be used together. The DLC dropdown shows all entries, base games, or DLC only. Its status buttons are **All**, **Playing**, **Completed**, **On hold**, and **Not started**. Use the sidebar or the dropdown in a narrow pane, then combine that filter with status and search. Search includes titles, aliases, creators, tags, and related media metadata such as platform or origin. Sort by **A–Z** or **Recent**. Titles truncate to one line. The **Display aliases** translation button saves its setting for each dashboard across Obsidian restarts. When enabled, aliases occupy the next line when present, followed by metadata chips. Chapter and episode progress appear as chips. Status uses a colored indicator and a plain label on the metadata row. Right-click a note row or focus it and press **Shift+F10** to update progress, manage its schedule, or fill metadata.
 
 ### Cover Preview
 
@@ -94,6 +102,8 @@ Run **Fill metadata based on note type** from the Command Palette while a Markdo
 | --- | --- | --- |
 | `type: [[🎮]]` | IGDB | `studio`, `origin`, `platform`, `series`, `released`, `cover`, `banner` |
 | `type: [[📚]]` | Google Books, Open Library, Wikidata | `author`, `origin`, `released`, `cover` |
+| `type: [[📺]]` | AniList, Bangumi | Studio, episodes, release date, cover, aliases |
+| `type: [[🎬]]` | TMDB | Director, origin, series, release date, cover, aliases |
 
 - Existing fields are preserved. Game banners use landscape IGDB artwork when available, with a landscape screenshot as fallback. Book catalogs supply covers.
 - Book searches support `Title - Author` for more specific results.
@@ -101,13 +111,13 @@ Run **Fill metadata based on note type** from the Command Palette while a Markdo
 - Series names are linked only when a matching series note exists in `☁️ Infras/Options/Series`.
 - A match-selection mode can be enabled for ambiguous results.
 
-IGDB requires a Client ID and Client Secret. Book lookup services do not require credentials.
+Movie metadata uses TMDB and requires a v3 API key under **Metadata filling → Catalog credentials**. Anime metadata uses AniList and Bangumi. IGDB requires a Client ID and Client Secret. Book and anime lookup services do not require credentials.
 
 ### Progress Tracker
 
-Update reading and game progress for games and books.
+Track chapters for books and games, track anime episodes, and reset movie status.
 
-- Run **Update progress for active game or book note**.
+- Run **Update progress or reset status for active media note**.
 - Or use the pie-chart ribbon icon or **Open manager panel**.
 
 The progress panel shows the title and cover, a percentage bar, a numeric input, and increment/decrement controls.
@@ -116,6 +126,8 @@ The progress panel shows the title and cover, a percentage bar, a numeric input,
 | --- | --- | --- |
 | Games | Numbered `## Chapters` checklist or manual chapter count | Sets `status` to completed and `finished` to today |
 | Books | Numbered `## Chapters` checklist or manual chapter count | Sets `status` to completed and `finished` to today |
+
+Anime can refresh its numbered episode checklist from MyAnimeList through Jikan. Use **Mark watched** in the Library to complete a movie and move its active plan into schedule history. Metadata Filler uses the note filename when the title property is blank.
 
 Books can refresh chapter titles from Open Library by ISBN or exact title. Chapter checklists under `## Chapters` headings can include leading or trailing emoji. The currently selected chapter title renders inline Markdown such as bold and strikethrough.
 
@@ -133,10 +145,11 @@ Use **Open Dashboard** or the dashboard ribbon icon to open the focused daily vi
 
 - Use the compact Media Library and Devs icon buttons in the header to open those dashboards.
 - Select a date in the weekly calendar strip or use the arrows to move one day at a time. The refresh button returns to today.
-- On macOS, saving a new Dashboard Timeline log immediately starts a count-up reminder at the top left of the screen. It stays above other windows without taking keyboard focus. Saving another log restarts it with the new activity. Click **×** to stop the reminder. When Obsidian opens, the reminder automatically resumes from the logged start time of today’s latest activity. If today has no logs, it stays closed. You can also reopen the reminder with the timer icon beside the latest Timeline log. If there is no saved timer, the icon can recover the latest Timeline log using its logged time. The card uses the activity’s Timeline color or Obsidian’s accent color when the activity has no assigned color. Every 15 minutes it expands into a square over one second, showing only the elapsed minutes, and returns to its compact size over two seconds. The activity title and large timer fade in and out as the window resizes. The animation follows the macOS Reduce Motion setting. Mobile saves the log without starting a reminder. The reminder applies no app restrictions and closes when Manager unloads. It uses the macOS helper included by the deployment script.
+- On macOS, saving a new Dashboard Timeline log immediately starts a count-up reminder at the top left of the screen. It stays above other windows without taking keyboard focus. Saving another log restarts it with the new activity. Click **×** to stop the reminder. When Obsidian opens, the reminder automatically resumes from the logged start time of today’s latest activity. If today has no logs, it stays closed. You can also reopen the reminder with the timer icon beside the latest Timeline log. The icon reads the latest saved title and start time, even after you edit the log or stop the reminder. The card uses the activity’s Timeline color or Obsidian’s accent color when the activity has no assigned color. Every 15 minutes it expands into a square over one second, showing only the elapsed minutes, and returns to its compact size over two seconds. The activity title and large timer fade in and out as the window resizes. The animation follows the macOS Reduce Motion setting. Mobile saves the log without starting a reminder. The reminder applies no app restrictions and closes when Manager unloads. It uses the macOS helper included by the deployment script.
 - Use **Settings → Manager → Dashboard → Dashboard icons**, to choose and reorder header shortcuts. Use the up and down arrows to move enabled icons, then select **Save**. Infras is hidden there by default and remains available from the ribbon and Command Palette.
 - Choose **Focus review** in Today’s Timeline or the Timeline tab to rank activities by time across a day, week, month, or year. Weeks start Monday. Review puts logged time, activity count, and days with tracked time above the ranking and any chart. Week and Month show daily bars, and Year shows monthly bars. Select a bar for its breakdown. The ranking includes each activity’s time and share of the period. The chart uses Timeline colors, with a neutral color for uncolored activities. Matching activity titles are combined across days, including the visible title of a wikilink. Time runs until the next same-day log or an earlier explicit end. Today’s final open activity is marked ongoing and counted through the current time. Historical open activities without a later log contribute no time, and imported calendar events are excluded.
-- **Create a log** in the Timeline header focuses the **Log** composer for the selected date. The composer shows at least three lines and preserves multiline entries as line breaks in one Timeline item. A log with more than one line appears in a framed block whose top edge lines up with that entry's time. Chinese, Japanese, and Korean characters in Timeline text are slightly smaller than Latin text. Log captures a quick note directly in that date's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
+- **Create a log** in the Timeline header focuses the **Log** composer for the selected date. The composer shows at least three lines and preserves multiline entries as line breaks in one Timeline item. A log with more than one line appears in a framed block sized to its text, up to the available width, whose top edge lines up with that entry's time. Chinese, Japanese, and Korean characters in Timeline text are slightly smaller than Latin text. Log captures a quick note directly in that date's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
+- Use the history button in the Log composer to choose from frequently used saved Timeline logs. The compact picker ranks up to 100 entries by use across the Timeline archive and shows their usage count in a scrollable list. Entries use their Timeline color and configured folder emoji. Wikilinks display without brackets, while choosing one fills the composer with its original link syntax so it can be edited before saving.
 - Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. Use the clock icon to record an earlier activity at one time. The default is the most recent completed half-hour (for example, at 14:34 it is 14:30). Use the −/+ controls to move the selected time by 15 minutes, choose a half-hour suggestion, or enter exact minutes. Select an earlier date to add an entry to that day.
 - **Timeline** orders entries by their timestamp, newest first. It immediately reorders after a new entry or an edited timestamp.
 - **Tasks** displays open tasks on the left and checked tasks on the right, with a subtle center divider, compact rows, and completion counts. Check or uncheck tasks directly; the dashboard saves the checkbox to the daily note and moves the task between columns without reloading the view. Multiple task changes save in order, so you can check several tasks without refreshing.
@@ -146,7 +159,7 @@ The dashboard provides four tabs:
 
 - **Today** - Log, interactive tasks, and timeline.
 - **Timeline** opens at today and shows yesterday alongside it when space allows. Swipe horizontally with two fingers on a Mac trackpad to browse earlier days. Reaching the left edge loads more history. Use the arrows to move the view one day at a time, including into future dates. The current day is highlighted whenever visible.
-- **Review** opens Journal history, with dated daily notes through today. Click a section title, such as Tasks or Trackers, to open that date’s source note at the matching heading.
+- **Review** opens Journal history, with dated daily notes through today. Timeline sections are hidden in this view. Click a section title, such as Tasks or Trackers, to open that date’s source note at the matching heading.
 
 Journal history loads ten notes at a time and remains read-only. Timeline reads saved activities and calendar snapshots without automatically fetching or saving new calendar events. Each start time matches its timeline dot. Entries without a configured color use the theme’s neutral dot color.
 
@@ -158,14 +171,14 @@ Use **Open manager panel** on a daily note to plan the next item for in-progress
 
 The planner:
 
-- Finds in-progress games and books.
+- Finds in-progress games, books, anime, and movies, including notes marked Playing, Reading, or Watching.
 - Adds the next chapter to the daily Tasks section.
 - Sorts planned items by media type: games, then books.
 - Appends tasks to `## 📋 Tasks`.
 
 #### Timeline
 
-The monthly Markdown notes in the configured **Settings → Manager → Vault folders → Timeline folder** are the timeline source. The default folder is `🍵 Mindsets/Timelines`, and files are named `YYYYMM.md`. Each day's entries are stored under its `## YYYY-MM-DD` heading.
+Timeline activity and calendar entries are recorded in each daily note’s `## ⏳ Timelines` section. On first startup after this change, Manager moves dated entries from the configured former archive (default `🍵 Mindsets/Timelines`) into matching daily notes, creating a note from the configured Daily Notes template when needed. After a successful move, the old monthly archive files and empty folder are removed. If the archive contains text outside dated sections, it is kept and Manager reports why it could not be removed.
 
 - Dashboard action buttons use icons with descriptive tooltips. View tabs retain text labels and highlight the selected tab with a subtle background and accent color. Date selectors and note links retain their readable labels.
 - If a trailing timeline block has missing closing markers, Log repairs unambiguous incomplete blocks before saving. Existing activities are retained. Save errors include the reason while preserving the draft.
@@ -237,6 +250,8 @@ On phones, the Media Library shows two cards per row. Swipe the category and sta
 | --- | --- | --- |
 | Games | `[[🎮]]` or `type: game` | Platforms, playtime, last played, chapter progress, PSN state |
 | Books | `[[📚]]` or `type: book` | Author, origin, chapter progress |
+| Anime | `[[📺]]` or `type: anime` | Studio and episode progress |
+| Movies | `[[🎬]]` or `type: movie` | Director, origin, and watched status |
 
 - Click a card to open its note.
 - Right-click or long-press a card for progress or schedule actions.
@@ -262,7 +277,7 @@ Status conventions:
 
 ### Schedule
 
-Open **Scheduler** in the main Dashboard to see Games and Books together on the same timeline. **Schedule: Open panel** opens this tab from the Command Palette. The standalone Games and Books dashboards also have a **Schedule** panel above their note lists. Each schedule reads from its configured game or book folder. Weeks start on Sunday, and weekly dividers align with the Sunday date dots. Scroll left or right, use the arrows to move a week at a time, or jump with the date picker and **Today** button. A vertical line marks today when it is in view.
+Open **Scheduler** in the main Dashboard to see Games, Books, Anime, and Movies together on the same timeline. **Schedule: Open panel** opens this tab from the Command Palette. The standalone Games and Books dashboards also have a **Schedule** panel above their note lists. Schedules use the media folders configured under **Settings → Manager → Vault folders**. Weeks start on Sunday, and weekly dividers align with the Sunday date dots. Scroll left or right, use the arrows to move a week at a time, or jump with the date picker and **Today** button. A vertical line marks today when it is in view.
 
 Schedule keeps your place when you collapse the panel or open a note and return to the dashboard.
 
@@ -342,7 +357,7 @@ Unmatched games can be linked to an existing note directly in the preview, using
 
 Open **Settings → Manager** to configure the plugin. Use the search field to filter sections and settings by their labels or help text. Property rules, embedded-image rules, cover-image rules, folder colors, conversion rules, and external-service credentials each open on a separate page. Use **+** to add a rule and the top-left back arrow to return to Manager settings.
 
-Open **Vault folders** to manage the game and book folders shared by Library and Scheduler, the game note template, Timeline storage and colors, Mindsets folder visibility, and Organizer note and image destinations. Folder suggestions show the folders in your vault. Missing paths are flagged beside their controls. Choose a replacement folder or Markdown template from the same page, including an explicit Dev note template if Obsidian’s default is missing.
+Open **Vault folders** to manage the game, book, anime, and movie folders shared by Library and Scheduler, the game note template, Timeline folder colors, Mindsets folder visibility, and Organizer note and image destinations. Folder suggestions show the folders in your vault. Missing paths are flagged beside their controls. Choose a replacement folder or Markdown template from the same page, including an explicit Dev note template if Obsidian’s default is missing.
 
 All vault-folder fields list matching folders as you type. Select a suggestion to store its vault-relative path, or type a new destination path where the feature supports creating folders.
 
@@ -351,10 +366,10 @@ Available settings include:
 - Cover property and cover-image folder mappings
 - Property, Question, and Noun organization rules
 - Text-normalization conversion rules
-- Timeline storage and folder colors
+- Timeline folder colors
 - IGDB credentials, available from the **Catalog credentials** subpage
 - Metadata match selection
-- Game and book library folders, available from **Vault folders**
+- Game, book, anime, and movie library folders, available from **Vault folders**
 - PlayStation authentication and Steam API credentials, available from the **Game platform credentials** subpage
 - Daily activity properties and step size
 

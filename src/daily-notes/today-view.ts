@@ -2,10 +2,11 @@ import { bindLatestReminderRow } from "../timeline/timeline-reminder-row";
 import { FocusReviewModal } from "../timeline/focus-review";
 import { DASHBOARD_SHORTCUTS, type DashboardShortcut } from "./dashboard-icons";
 import { TimelineReminder } from "../timeline/timeline-reminder";
+import { FrequentLogModal } from "../timeline/frequent-log-modal";
 import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
-import { NoteTimeline, type NoteActivity } from "../timeline/note-timeline";
+import { NoteTimeline } from "../timeline/note-timeline";
 import type { TimelineColorOptions } from "../timeline/folder-colors";
 import { AppleSchedule } from "../timeline/calendar-timeline";
 import { createScheduleBoardState, ScheduleBoard, type ScheduleArtworkSpeedSetting } from "../schedule/schedule-view";
@@ -26,6 +27,9 @@ type DashboardNavigation = {
   infras: () => Promise<void>;
   books: () => Promise<void>;
   games: () => Promise<void>;
+  anime: () => Promise<void>;
+  movies: () => Promise<void>;
+  podcasts: () => Promise<void>;
 };
 type DashboardTab = "Today" | "Scheduler" | "Stream" | "Review";
 
@@ -74,19 +78,6 @@ class TodayView extends ItemView {
     const content = root.createEl("section", { cls: "manager-dashboard-scheduler manager-media-schedule" });
     scope.addChild(new ScheduleBoard(this.app, content, "all", this.getMediaFolder,
       this.getCoverField, this.getTimelineColors, this.scheduleState, this.artworkSpeed));
-  }
-
-  private reopenReminder(entry: NoteActivity, day: string, button: HTMLButtonElement): void {
-    try {
-      const outcome = this.reminder.reopen();
-      if (outcome === "stopped") {
-        new Notice("The reminder was stopped. Save a new Timeline log to start another.");
-      } else if (outcome === "missing" && entry.detail) {
-        this.reminder.start(entry.detail, day, button, entry.time, entry.path, entry.relatedNotes);
-      }
-    } catch {
-      new Notice("Could not reopen the Timeline Reminder.");
-    }
   }
 
   private async openDailyNote(day: string): Promise<void> {
@@ -162,7 +153,7 @@ class TodayView extends ItemView {
       return;
     }
     const reminderRow = this.reminder.supported && (this.tab === "Today" || this.tab === "Stream")
-      ? bindLatestReminderRow(scope, this.notes, (entry, day, button) => this.reopenReminder(entry, day, button))
+      ? bindLatestReminderRow(scope, this.notes, button => void this.reminder.reopen(button))
       : undefined;
     if (this.tab === "Stream") {
       renderTimelineStream(this.app, root, scope, selected, now, this.notes, this.getCoverField, amount => {
@@ -236,9 +227,19 @@ class TodayView extends ItemView {
       logInput = input;
       input.value = this.draft;
       input.oninput = () => { this.draft = input.value; };
-      const sourcePath = this.notes.monthlyPath(day);
+      const sourcePath = this.notes.dailyPath(day);
       const closeSuggestions = attachJottingLinks(this.app, scope, input, captureBox, sourcePath, this.getCoverField);
       const controls = captureBox.createDiv({ cls: "manager-today-actions" });
+      const frequentLog = controls.createEl("button", { attr: { title: "Choose a frequent log", "aria-label": "Choose a frequent log" } });
+      setIcon(frequentLog, "history");
+      frequentLog.onclick = () => {
+        const modal = new FrequentLogModal(this.app, this.notes, this.getTimelineColors, value => {
+          this.draft = value;
+          input.value = value;
+          input.focus();
+        });
+        modal.open();
+      };
       const timingButton = controls.createEl("button", { attr: { title: "Choose activity time", "aria-label": "Choose activity time", "aria-expanded": "false" } });
       setIcon(timingButton, "clock");
       const timing = captureBox.createDiv({ cls: "manager-jotting-time" });
@@ -297,7 +298,7 @@ class TodayView extends ItemView {
         this.sending = true;
         save.disabled = true;
         input.disabled = true;
-        timingButton.disabled = start.disabled = earlier.disabled = later.disabled = true;
+        frequentLog.disabled = timingButton.disabled = start.disabled = earlier.disabled = later.disabled = true;
         try {
           await this.notes.jot(text, selection);
           if (this.reminder.supported) {
@@ -319,7 +320,7 @@ class TodayView extends ItemView {
         } catch (error) { new Notice("Could not save the entry. Your draft is preserved. " + (error instanceof Error ? error.message : String(error))); }
         finally {
           this.sending = false;
-          save.disabled = input.disabled = timingButton.disabled = start.disabled = earlier.disabled = later.disabled = false;
+          save.disabled = input.disabled = frequentLog.disabled = timingButton.disabled = start.disabled = earlier.disabled = later.disabled = false;
         }
       };
       save.onclick = () => void submit();

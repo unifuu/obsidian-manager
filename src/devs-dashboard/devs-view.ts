@@ -1,7 +1,9 @@
+import { addSidebarMore, createSidebarSection, SIDEBAR_FILTER_LIMIT } from "../shared/dashboard-sidebar";
+import { addDashboardAliasToggle, renderDashboardAliases, type DashboardAliasPreferences } from "../shared/dashboard-aliases";
 import { getFrontMatterInfo, getLinkpath, ItemView, Menu, Modal, Notice, parseYaml, Plugin, setIcon, stringifyYaml, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { extractLinkPath } from "../shared/note-links";
 import { addNoteCategory, categoryKey, FEATURED_CATEGORIES, linkLabel, moveNoteCategory, noteCategories } from "./categories";
-import { DEVS_FOLDER as ROOT, devNoteFileName, inDevs } from "./new-note";
+import { DEVS_FOLDER, devNoteFileName } from "./new-note";
 import { addRelatedNote, devSearchMatcher, metadataEntries, metadataValues, SEARCHABLE_FIELDS } from "./note-metadata";
 import { checkParentChain, setNoteParent, TreeRow, treeRows, visibleTreeRows } from "./note-tree";
 import { DevsProperty, PropertySnapshot, propertySnapshot, restoreProperty, sameProperty } from "./note-undo";
@@ -15,9 +17,20 @@ const NOTE_DRAG_TYPE = "application/x-manager-devs-note";
 const noteTitleOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 const SORT_OPTIONS = [["title", "A–Z"], ["recent", "Recent"]] as const;
 
-function noteFolders(file: TFile): string[] {
-  return file.path.slice(ROOT.length + 1).split("/").slice(0, -1);
+export interface NoteDashboardOptions {
+  viewType: string;
+  title: string;
+  singular: string;
+  icon: string;
+  folder: () => string;
+  noteType?: string;
+  featuredCategories?: readonly string[];
 }
+
+const DEVS_DASHBOARD: NoteDashboardOptions = {
+  viewType: VIEW_TYPE, title: "Devs", singular: "Devs", icon: ICON,
+  folder: () => DEVS_FOLDER, featuredCategories: FEATURED_CATEGORIES
+};
 
 interface CategoryGroup {
   label: string;
@@ -46,6 +59,8 @@ class DevsView extends ItemView {
   private notes: TFile[] = [];
   private groups: CategoryGroup[] = [];
   private category = "";
+  private categoriesOpen = true;
+  private categoriesExpanded = false;
   private selectedCategoryLabel = "";
   private visibleLimit = PAGE_SIZE;
   private collapsedBranches = new Set<string>();
@@ -67,23 +82,34 @@ class DevsView extends ItemView {
   private undoButton!: HTMLButtonElement;
   private add!: HTMLButtonElement;
 
-  constructor(leaf: WorkspaceLeaf) {
+  constructor(leaf: WorkspaceLeaf, private options: NoteDashboardOptions, private aliasPreferences: DashboardAliasPreferences, private settingsReady: Promise<void>) {
     super(leaf);
   }
 
-  getViewType(): string { return VIEW_TYPE; }
-  getDisplayText(): string { return "Devs"; }
-  getIcon(): string { return ICON; }
+  getViewType(): string { return this.options.viewType; }
+  getDisplayText(): string { return this.options.title; }
+  getIcon(): string { return this.options.icon; }
+
+  private noteFolders(file: TFile): string[] {
+    return file.path.slice(this.options.folder().length + 1).split("/").slice(0, -1);
+  }
+
+  private inFolder(path: string): boolean {
+    const folder = this.options.folder();
+    return path === folder || path.startsWith(folder + "/");
+  }
 
   async onOpen(): Promise<void> {
+    await this.settingsReady;
     this.contentEl.addClass("manager-devs");
     this.register(disableDashboardTooltips(this.contentEl));
     const board = this.contentEl.createDiv({ cls: "manager-today-page" });
     const header = board.createDiv({ cls: "manager-today-header manager-devs-header" });
-    header.createEl("h1", { text: "Devs" });
+    header.createEl("h1", { text: this.options.title });
     const actions = header.createDiv({ cls: "manager-today-actions" });
+    addDashboardAliasToggle(this.aliasPreferences, actions, board, this.getViewType());
     this.undoButton = actions.createEl("button", {
-      attr: { type: "button", title: "Undo last Devs edit", "aria-label": "Undo last Devs edit" }
+      attr: { type: "button", title: `Undo last ${this.options.title} edit`, "aria-label": `Undo last ${this.options.title} edit` }
     });
     setIcon(this.undoButton, "undo-2");
     this.undoButton.disabled = true;
@@ -100,8 +126,8 @@ class DevsView extends ItemView {
     const searchField = toolbar.createDiv({ cls: "manager-devs-search-field" });
     setIcon(searchField.createSpan({ cls: "manager-devs-search-icon", attr: { "aria-hidden": "true" } }), "search");
     this.search = searchField.createEl("input", {
-      cls: "manager-devs-search", type: "search", placeholder: "Search Devs notes…",
-      attr: { "aria-label": "Search Devs notes", "aria-description": "Separate alternative keywords with a comma." }
+      cls: "manager-devs-search", type: "search", placeholder: `Search ${this.options.title} notes…`,
+      attr: { "aria-label": `Search ${this.options.title} notes`, "aria-description": "Separate alternative keywords with a comma." }
     });
     const updateSearch = () => {
       this.visibleLimit = PAGE_SIZE;
@@ -147,21 +173,21 @@ class DevsView extends ItemView {
     this.register(() => resizeObserver.disconnect());
     this.refresh();
 
-    const refreshPath = (file: TAbstractFile) => { if (inDevs(file.path)) this.refresh(); };
+    const refreshPath = (file: TAbstractFile) => { if (this.inFolder(file.path)) this.refresh(); };
     this.registerEvent(this.app.vault.on("create", refreshPath));
     this.registerEvent(this.app.vault.on("delete", refreshPath));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-      if (inDevs(file.path) || inDevs(oldPath)) this.refresh();
+      if (this.inFolder(file.path) || this.inFolder(oldPath)) this.refresh();
     }));
     this.registerEvent(this.app.metadataCache.on("changed", file => {
-      if (!inDevs(file.path)) return;
+      if (!this.inFolder(file.path)) return;
       this.renderList();
     }));
   }
 
   private openNewNote(): void {
     const modal = new Modal(this.app);
-    modal.setTitle("New Devs note");
+    modal.setTitle(`New ${this.options.singular} note`);
     const form = modal.contentEl.createEl("form", { cls: "manager-devs-form" });
     const nameLabel = form.createEl("label", { text: "Note name" });
     const name = nameLabel.createEl("input", { type: "text", attr: { required: "" } });
@@ -182,14 +208,18 @@ class DevsView extends ItemView {
       let file: TFile;
       try {
         const filename = devNoteFileName(name.value);
-        const root = this.app.vault.getAbstractFileByPath(ROOT);
-        if (!(root instanceof TFolder)) throw new Error("The Devs folder could not be found.");
+        const root = this.app.vault.getAbstractFileByPath(this.options.folder());
+        if (!(root instanceof TFolder)) throw new Error(`The ${this.options.title} folder could not be found.`);
         const path = `${root.path}/${filename}`;
         if (root.children.some(child => child.name.toLowerCase() === filename.toLowerCase())) {
-          throw new Error("A note with that name already exists in the Devs folder.");
+          throw new Error(`A note with that name already exists in the ${this.options.title} folder.`);
         }
         const value = category.value.trim();
-        const content = value ? `---\n${stringifyYaml({ category: [value] }).trimEnd()}\n---\n` : "";
+        const properties = {
+          ...(this.options.noteType ? { type: this.options.noteType, title: filename.slice(0, -3) } : {}),
+          ...(value ? { category: [value] } : {})
+        };
+        const content = Object.keys(properties).length ? `---\n${stringifyYaml(properties).trimEnd()}\n---\n` : "";
         file = await this.app.vault.create(path, content);
       } catch (cause) {
         error.setText(cause instanceof Error ? cause.message : "Could not create the note.");
@@ -200,13 +230,13 @@ class DevsView extends ItemView {
       try {
         await this.app.workspace.getLeaf(true).openFile(file);
       } catch {
-        new Notice("Note created. Open it from the Devs folder.");
+        new Notice(`Note created. Open it from the ${this.options.title} folder.`);
       }
     };
   }
 
   private refresh(): void {
-    const root = this.app.vault.getAbstractFileByPath(ROOT);
+    const root = this.app.vault.getAbstractFileByPath(this.options.folder());
     this.notes = [];
     if (root instanceof TFolder) {
       const visit = (folder: TFolder) => {
@@ -236,8 +266,8 @@ class DevsView extends ItemView {
     const notes: DashboardNote[] = this.notes.map(file => {
       const cache = this.app.metadataCache.getFileCache(file);
       const props = cache?.frontmatter ?? {};
-      const categories = new Map(noteCategories(props.category, noteFolders(file)).map(label => [categoryKey(label), label]));
-      const searchable = [file.path, ...categories.values(), ...SEARCHABLE_FIELDS.flatMap(field => metadataValues(props[field]))]
+      const categories = new Map(noteCategories(props.category, this.noteFolders(file)).map(label => [categoryKey(label), label]));
+      const searchable = [file.path, ...metadataValues(props.title), ...metadataValues(props.aliases), ...categories.values(), ...SEARCHABLE_FIELDS.flatMap(field => metadataValues(props[field]))]
         .join(" ").toLocaleLowerCase();
       return {
         file, categories, searchable,
@@ -253,7 +283,7 @@ class DevsView extends ItemView {
       for (const [key, category] of note.categories) {
         let group = groups.get(key);
         if (!group) {
-          const label = FEATURED_CATEGORIES.find(name => categoryKey(name) === key) ?? category;
+          const label = (this.options.featuredCategories ?? []).find(name => categoryKey(name) === key) ?? category;
           group = { label, count: 0 };
           groups.set(key, group);
         }
@@ -263,10 +293,10 @@ class DevsView extends ItemView {
     }
     if (this.category && !groups.has(this.category)) this.category = "";
     this.selectedCategoryLabel = groups.get(this.category)?.label ?? "";
-    const featured = FEATURED_CATEGORIES.map(categoryKey);
+    const featured = (this.options.featuredCategories ?? []).map(categoryKey);
     const ordered = [...groups].sort(([keyA, a], [keyB, b]) => {
       const rank = (key: string) => featured.includes(key) ? featured.indexOf(key) : featured.length;
-      return rank(keyA) - rank(keyB) || a.label.localeCompare(b.label);
+      return b.count - a.count || rank(keyA) - rank(keyB) || a.label.localeCompare(b.label);
     });
     this.groups = ordered.map(([, group]) => group);
     this.renderCategories(notes.length, ordered);
@@ -282,12 +312,16 @@ class DevsView extends ItemView {
   private renderCategories(total: number, ordered: [string, CategoryGroup][]): void {
     const focused = this.categories.contains(this.categories.ownerDocument.activeElement);
     this.categories.empty();
-    this.categories.createEl("h2", { text: "Categories" });
+    const options = createSidebarSection(this.categories, "Categories", this.categoriesOpen,
+      open => { this.categoriesOpen = open; }, this.selectedCategoryLabel);
+    const topKeys = new Set(ordered.slice(0, SIDEBAR_FILTER_LIMIT).map(([key]) => key));
     this.categorySelect.empty();
     for (const [key, group] of [["", { label: "All notes", count: total }] as const, ...ordered]) {
       const { label, count } = group;
       const active = key === this.category;
-      const button = this.categories.createEl("button", {
+      this.categorySelect.createEl("option", { text: `${label} (${count})`, value: key });
+      if (key && !active && !this.categoriesExpanded && !topKeys.has(key)) continue;
+      const button = options.createEl("button", {
         cls: "manager-devs-category", attr: { type: "button", "aria-pressed": String(active) }
       });
       setIcon(button.createSpan({ attr: { "aria-hidden": "true" } }), "folder");
@@ -299,7 +333,13 @@ class DevsView extends ItemView {
           note => this.addCategory(note.file, group.value ?? group.label), "Could not add the category.");
       }
       if (active && focused) button.focus({ preventScroll: true });
-      this.categorySelect.createEl("option", { text: `${label} (${count})`, value: key });
+    }
+    if (ordered.length > SIDEBAR_FILTER_LIMIT) {
+      addSidebarMore(options, "categories", this.categoriesExpanded, () => {
+        this.categoriesExpanded = !this.categoriesExpanded;
+        this.renderCategories(total, ordered);
+        this.categories.querySelector<HTMLButtonElement>(".manager-sidebar-more")?.focus();
+      });
     }
     this.categorySelect.value = this.category;
   }
@@ -313,7 +353,7 @@ class DevsView extends ItemView {
     if (!notes.length) {
       const empty = this.list.createDiv({ cls: "manager-devs-empty" });
       const filtered = this.category || this.search.value.trim();
-      empty.createEl("p", { text: this.add.disabled ? "The 💻 Devs folder could not be found."
+      empty.createEl("p", { text: this.add.disabled ? `The ${this.options.title} folder could not be found.`
         : filtered ? "No notes match your filters." : "No notes yet." });
       if (filtered && !this.add.disabled) {
         const clear = empty.createEl("button", { text: "Clear filters", attr: { type: "button" } });
@@ -384,17 +424,15 @@ class DevsView extends ItemView {
       setIcon(row.createSpan({ cls: "manager-devs-note-icon", attr: { "aria-hidden": "true" } }), "file-text");
       const identity = row.createSpan({ cls: "manager-devs-note-identity" });
       const heading = identity.createSpan({ cls: "manager-devs-note-heading" });
-      heading.createSpan({ cls: "manager-devs-note-title", text: note.file.basename });
-      if (!this.category) {
-        for (const label of note.categories.values()) {
-          heading.createSpan({ cls: "manager-devs-category-pill", text: label });
-        }
-      }
-      if ((nameCounts.get(note.file.basename) ?? 0) > 1) {
-        heading.createSpan({ cls: "manager-devs-muted", text: noteFolders(note.file).join("/") || "Devs" });
-      }
-      if (note.aliases.length) {
-        identity.createSpan({ cls: "manager-devs-muted manager-devs-note-aliases", text: note.aliases.join(" · ") });
+      heading.createSpan({ cls: "manager-devs-note-title", text: note.file.basename, attr: { title: note.file.basename } });
+      renderDashboardAliases(identity, note.aliases);
+      const categories = this.category ? [] : [...note.categories.values()];
+      const folder = (nameCounts.get(note.file.basename) ?? 0) > 1
+        ? this.noteFolders(note.file).join("/") || this.options.title : "";
+      if (categories.length || folder) {
+        const metadata = identity.createSpan({ cls: "manager-media-note-metadata" });
+        for (const label of categories) metadata.createSpan({ cls: "manager-devs-category-pill", text: label });
+        if (folder) metadata.createSpan({ cls: "manager-devs-muted", text: folder });
       }
       this.bindNoteActions(row, note);
       const relatedPaths = new Set<string>();
@@ -477,7 +515,7 @@ class DevsView extends ItemView {
   private async updateProperty(
     file: TFile, key: DevsProperty, changes: NoteEdit[], update: (properties: Record<string, unknown>) => void
   ): Promise<void> {
-    if (!this.notes.includes(file)) throw new Error("This note is no longer in the Devs folder.");
+    if (!this.notes.includes(file)) throw new Error(`This note is no longer in the ${this.options.title} folder.`);
     let change: NoteEdit | undefined;
     await this.app.fileManager.processFrontMatter(file, properties => {
       const before = propertySnapshot(properties, key);
@@ -495,7 +533,7 @@ class DevsView extends ItemView {
       for (const change of this.lastEdit) {
         const { file, key, before, after } = change;
         try {
-          if (!this.notes.includes(file)) throw new Error("This note is no longer in the Devs folder.");
+          if (!this.notes.includes(file)) throw new Error(`This note is no longer in the ${this.options.title} folder.`);
           const previousParent = key === "parent" ? this.resolveParent(before.value, file) : null;
           if (previousParent) await this.validateParent(file, previousParent);
           await this.app.fileManager.processFrontMatter(file, properties => {
@@ -514,7 +552,7 @@ class DevsView extends ItemView {
   private resolveParent(value: unknown, file: TFile): TFile | null {
     for (const entry of metadataValues(value)) {
       const parent = this.resolveNoteLink(entry, file.path);
-      if (parent?.extension === "md" && inDevs(parent.path)) return parent;
+      if (parent?.extension === "md" && this.inFolder(parent.path)) return parent;
     }
     return null;
   }
@@ -522,7 +560,7 @@ class DevsView extends ItemView {
   private async reparentNote(child: TFile, parent: TFile): Promise<void> {
     await this.recordEdit(async changes => {
       if (!this.notes.includes(child) || !this.notes.includes(parent)) {
-        throw new Error("Both notes must still be in the Devs folder.");
+        throw new Error(`Both notes must still be in the ${this.options.title} folder.`);
       }
       await this.validateParent(child, parent);
       const link = this.app.fileManager.generateMarkdownLink(parent, child.path);
@@ -623,14 +661,14 @@ class DevsView extends ItemView {
 
   private async addCategory(file: TFile, target: string): Promise<void> {
     await this.recordEdit(changes => this.updateProperty(file, "category", changes, properties => {
-      addNoteCategory(properties, noteFolders(file), target);
+      addNoteCategory(properties, this.noteFolders(file), target);
     }));
   }
 
   private async linkNotes(dragged: TFile, destination: TFile): Promise<void> {
     await this.recordEdit(async changes => {
       if (!this.notes.includes(dragged) || !this.notes.includes(destination)) {
-        throw new Error("Both notes must still be in the Devs folder.");
+        throw new Error(`Both notes must still be in the ${this.options.title} folder.`);
       }
       const updates = [[dragged, destination], [destination, dragged]] as const;
       const links = updates.map(([file, related]) => {
@@ -667,7 +705,7 @@ class DevsView extends ItemView {
 
   private async updateCategory(file: TFile, source: string, target: string): Promise<void> {
     await this.recordEdit(changes => this.updateProperty(file, "category", changes, properties => {
-      moveNoteCategory(properties, noteFolders(file), source, target);
+      moveNoteCategory(properties, this.noteFolders(file), source, target);
     }));
   }
 
@@ -732,19 +770,76 @@ class DevsView extends ItemView {
   }
 }
 
-export function registerDevsView(plugin: Plugin): () => Promise<void> {
-  plugin.registerView(VIEW_TYPE, leaf => new DevsView(leaf));
-  const openDashboard = async () => {
-    const workspace = plugin.app.workspace;
-    const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];
-    const leaf = existing ?? workspace.getLeaf(true);
-    if (!existing) await leaf.setViewState({ type: VIEW_TYPE, active: true });
-    await workspace.revealLeaf(leaf);
+export function registerDevsView(plugin: Plugin, aliasPreferences: DashboardAliasPreferences, settingsReady: Promise<void>): () => Promise<void> {
+  return registerNoteDashboard(plugin, DEVS_DASHBOARD, "open-devs-dashboard", aliasPreferences, settingsReady);
+}
+
+export function registerNoteDashboard(plugin: Plugin, options: NoteDashboardOptions, commandId: string, aliasPreferences: DashboardAliasPreferences, settingsReady: Promise<void>): () => Promise<void> {
+  const workspace = plugin.app.workspace;
+  class DashboardView extends DevsView {
+    getViewType(): string { return options.viewType; }
+    getDisplayText(): string { return options.title; }
+    getIcon(): string { return options.icon; }
+  }
+  plugin.registerView(options.viewType, leaf => new DashboardView(leaf, options, aliasPreferences, settingsReady));
+  const pendingRestores = new WeakMap<WorkspaceLeaf, Promise<void>>();
+
+  const savedLeaves = () => {
+    const leaves: WorkspaceLeaf[] = [];
+    workspace.iterateAllLeaves(leaf => {
+      if (leaf.getViewState().type === options.viewType) leaves.push(leaf);
+    });
+    return leaves;
   };
-  addDashboardRibbonIcon(plugin, ICON, "Open devs", () => void openDashboard());
-  plugin.addCommand({
-    id: "open-devs-dashboard", name: "Open Devs", icon: ICON,
-    callback: openDashboard
+
+  const restore = async (leaf: WorkspaceLeaf) => {
+    const pending = pendingRestores.get(leaf);
+    if (pending) return pending;
+    const restoring = (async () => {
+      await leaf.loadIfDeferred?.();
+      if (!active || leaf.view instanceof DevsView) return;
+      const state = leaf.getViewState();
+      if (state.type !== options.viewType) return;
+      // Reset the placeholder first so Obsidian calls the registered view factory.
+      await leaf.setViewState({ type: "empty" });
+      if (!active) return;
+      await leaf.setViewState({ ...state, type: options.viewType });
+    })();
+    pendingRestores.set(leaf, restoring);
+    try {
+      await restoring;
+    } finally {
+      pendingRestores.delete(leaf);
+    }
+  };
+
+  let active = true;
+  plugin.register(() => { active = false; });
+  workspace.onLayoutReady(() => {
+    if (!active) return;
+    for (const leaf of savedLeaves()) {
+      if ((leaf.isDeferred && leaf !== workspace.activeLeaf) || leaf.view instanceof DevsView) continue;
+      void restore(leaf).catch(error => console.error(`Could not restore ${options.title} dashboard.`, error));
+    }
   });
+  plugin.registerEvent(workspace.on("active-leaf-change", leaf => {
+    if (!active || !leaf || leaf.getViewState().type !== options.viewType || leaf.view instanceof DevsView) return;
+    void restore(leaf).catch(error => console.error(`Could not restore ${options.title} dashboard.`, error));
+  }));
+
+  const openDashboard = async () => {
+    try {
+      const existing = savedLeaves()[0];
+      const leaf = existing ?? workspace.getLeaf(true);
+      if (existing) await restore(leaf);
+      else await leaf.setViewState({ type: options.viewType, active: true });
+      await workspace.revealLeaf(leaf);
+    } catch (error) {
+      console.error(`Could not open ${options.title} dashboard.`, error);
+      new Notice(`Could not open ${options.title}. See the Obsidian developer console for details.`);
+    }
+  };
+  addDashboardRibbonIcon(plugin, options.icon, `Open ${options.title.toLowerCase()}`, () => void openDashboard());
+  plugin.addCommand({ id: commandId, name: `Open ${options.title}`, icon: options.icon, callback: openDashboard });
   return openDashboard;
 }

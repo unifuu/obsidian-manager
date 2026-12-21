@@ -8,7 +8,7 @@ Feature code lives in dedicated folders under `src/`. The entry point `src/main.
 | --- | --- |
 | `cover-preview/` | Internal-link cover hover previews |
 | `daily-notes/` | Daily dashboard, journal feed, history, activity and task formatting |
-| `timeline/` | Markdown timeline storage, Log, and Apple Calendar integration |
+| `timeline/` | Daily-note Timeline, Log, and Apple Calendar integration |
 | `media-library/` | Media browsing, filtering, showcase, and game-platform synchronization |
 | `metadata/` | Media metadata providers, matching, origins, and title normalization |
 | `progress/` | Chapter and episode checklist progress |

@@ -1,6 +1,6 @@
 import { App, Component, ItemView, Notice, Plugin, TFile, setIcon } from "obsidian";
 import { localDate } from "../media-library/matching";
-import { labelValues } from "../media-library/library-model";
+import { labelValues, libraryStatus, MEDIA_ORDER } from "../media-library/library-model";
 import { CATEGORIES, coverUrl, mediaFolderPaths, mediaNotes, type MediaFolderSetting } from "../media-library/library-notes";
 import { renderScheduleArtwork, scheduleArtworkDurationSeconds, scheduleArtworkPanDistance } from "./schedule-artwork";
 import { ScheduleDatesModal } from "./schedule-dates-modal";
@@ -13,7 +13,7 @@ import type { MediaKind } from "../media-library/matching";
 
 const VIEW_TYPE = "manager-schedule";
 const ICON = "calendar-range";
-const LANE_BY_KIND: Record<MediaKind, ScheduleLane> = { game: "games", book: "books" };
+const LANE_BY_KIND: Record<MediaKind, ScheduleLane> = { game: "games", book: "books", anime: "anime", movie: "movies" };
 const WEEK_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const DAY_WIDTH = 32;
 const WEEK_WIDTH = DAYS_PER_WEEK * DAY_WIDTH;
@@ -58,7 +58,7 @@ export class ScheduleBoard extends Component {
     private artworkSpeed?: ScheduleArtworkSpeedSetting
   ) { super(); }
 
-  private get kinds(): readonly MediaKind[] { return this.kind === "all" ? ["game", "book"] : [this.kind]; }
+  private get kinds(): readonly MediaKind[] { return this.kind === "all" ? MEDIA_ORDER : [this.kind]; }
 
   private get week(): string { return this.state.week; }
   private set week(value: string) { this.state.week = value; }
@@ -167,7 +167,7 @@ export class ScheduleBoard extends Component {
 
     if (!this.items.size) {
       this.containerEl.createDiv({
-        cls: "manager-schedule-empty", text: `No ${category?.singular ?? "game or book"} plans yet. Add a plan or set dates from a note’s menu.`
+        cls: "manager-schedule-empty", text: `No ${category?.singular ?? "media"} plans yet. Add a plan or set dates from a note’s menu.`
       });
       return;
     }
@@ -323,7 +323,7 @@ export class ScheduleBoard extends Component {
     const items: SchedulePickerItem[] = [];
     const coverField = this.getCoverField();
     for (const { file, properties } of mediaNotes(this.app, this.getFolder, this.kinds)) {
-      if (properties.status !== false) continue;
+      if (libraryStatus(properties) !== "playing") continue;
       items.push({
         path: file.path,
         title: labelValues(properties.title)[0] || file.basename,
@@ -357,7 +357,7 @@ type ScheduleOpeners = Record<MediaKind, () => Promise<void>>;
 
 function renderScheduleDestinations(container: HTMLElement, openers: ScheduleOpeners): void {
   const buttons = container.createDiv({ cls: "manager-schedule-actions" });
-  for (const kind of ["game", "book"] as const) {
+  for (const kind of MEDIA_ORDER) {
     const button = buttons.createEl("button", { text: `${CATEGORIES[kind].label} schedule`, attr: { type: "button" } });
     button.onclick = () => void openers[kind]();
   }

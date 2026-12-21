@@ -65,10 +65,9 @@ function strings(value: unknown): string[] {
   });
 }
 
-export type MediaKind = "game" | "book";
-export type LibraryKind = MediaKind;
+export type MediaKind = "game" | "movie" | "anime" | "book";
 
-const MEDIA_TYPES: Record<MediaKind, string> = { game: "🎮", book: "📚" };
+const MEDIA_TYPES: Record<MediaKind, string> = { game: "🎮", movie: "🎬", anime: "📺", book: "📚" };
 
 export function isMediaNote(properties: Frontmatter, kind: MediaKind): boolean {
   return strings(properties.type).some((type) => type === MEDIA_TYPES[kind] || type.toLowerCase() === kind);

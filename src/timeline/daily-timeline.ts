@@ -73,7 +73,7 @@ export function renderDailyTimeline(
     resizeObserver.disconnect();
     intervals.length = 0;
     list.empty();
-    const sourcePath = notes.monthlyPath(day);
+    const sourcePath = notes.dailyPath(day);
     const { folder, rules } = getTimelineColors();
     const rows = activity.map(item => ({ entry: item, at: item.time, allDay: !!item.allDay, time: item.allDay ? "All day" : clock(item.time), label: item.label ?? item.kind, title: item.detail ?? item.display ?? item.path, path: item.path }))
       .sort((a, b) => b.at - a.at);

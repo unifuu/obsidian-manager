@@ -69,7 +69,8 @@ export async function renderJournalReview(
         for (const [index, heading] of boundaries.entries()) {
           if (!isCurrent()) return;
           const label = heading.heading.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "").trim() || heading.heading;
-          const icons: Record<string, string> = { tasks: "list-todo", trackers: "activity", jotting: "notebook-pen", timeline: "history" };
+          if (/^timelines?$/i.test(label)) continue;
+          const icons: Record<string, string> = { tasks: "list-todo", trackers: "activity", jotting: "notebook-pen" };
           const sectionHeader = sections.createDiv({ cls: "manager-today-section-header" });
           const headingEl = sectionHeader.createEl("h2", { cls: "manager-dashboard-heading" });
           const sectionLink = headingEl.createEl("button", {

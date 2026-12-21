@@ -2,6 +2,37 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.29
+
+- Fixed a crash when opening or restoring Devs and Podcasts dashboards where `getViewType()` ran during `super(leaf)` before `this.options` was assigned.
+- Restore stale Devs and Podcasts tabs when they become active, including tabs Obsidian deferred at startup.
+- Added a Series filter to Games and collapsible sidebar sections with five initial choices across note dashboards.
+
+- Removed media dashboard ellipsis buttons and kept note actions in the context menu.
+
+- Register Devs and Podcasts before settings load and recover stale dashboard tabs during workspace restoration.
+
+- Save per-dashboard alias visibility in Manager settings and place plain media status labels alongside metadata chips.
+
+- Use series instead of categories in the Anime and Movies dashboard filters and chips.
+
+- Added remembered alias visibility to note dashboards and separated single-line titles, aliases, and metadata chips.
+
+- Added a Devs-style Podcasts dashboard and Games-style Anime and Movies dashboards, with optional Dashboard shortcuts.
+
+- Made movie completion close its active schedule plan, aligned Daily Planner status matching with Library, and made Metadata Filler recognize plain media types and fall back to the filename.
+
+- Hide Timeline sections in Dashboard Review.
+
+- Restored Anime and Movies in Library, Scheduler, Daily Planner, Metadata Filler, Progress Tracker, and Manager settings.
+
+- Added a compact Log composer picker for frequently used saved Timeline entries, ranked by past use. It displays wikilinks without brackets while inserting the original link syntax.
+- Styled frequent-log picker entries with their Timeline colors and configured folder emoji.
+- Tightened spacing in the frequent-log picker and expanded its scrollable results beyond ten entries.
+- Sized multiline Timeline log frames to their text while keeping them within the available width.
+- Store Timeline and calendar records in each daily note’s `⏳ Timelines` section. Move dated records from the prior monthly archive on startup and remove the old folder after a successful move.
+- Reopen the Timeline Reminder from the latest saved log, using its current title and start time even after stopping the window.
+
 ## 0.1.28
 
 - Restored Traditional Chinese alias filling for games and books, with Hong Kong titles preferred and a toggle under Metadata filling.

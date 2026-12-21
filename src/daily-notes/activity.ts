@@ -1,3 +1,5 @@
+import { libraryStatus, MEDIA_ORDER } from "../media-library/library-model";
+import { isMediaNote } from "../media-library/matching";
 import { App, getFrontMatterInfo, Modal, Notice, TFile } from "obsidian";
 
 import { appendPlannerTasks } from "./today-model";
@@ -18,7 +20,7 @@ interface ProgressPlanItem {
   file: TFile;
   title: string;
   emoji: string;
-  type: "game" | "book";
+  type: "game" | "book" | "anime" | "movie";
   unit: string;
   next: number;
   total: number;
@@ -63,10 +65,6 @@ function nonNegativeInteger(value: unknown): number | null {
   return Number.isFinite(numeric) && numeric >= 0 ? Math.floor(numeric) : null;
 }
 
-function isInProgressStatus(frontmatter: Record<string, unknown>): boolean {
-  return frontmatter.status === false;
-}
-
 function coverUrl(app: App, file: TFile, coverField: string): string | null {
   const value = app.metadataCache.getFileCache(file)?.frontmatter?.[coverField];
   if (typeof value !== "string") return null;
@@ -86,17 +84,14 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
   return app.vault.getMarkdownFiles()
     .flatMap((file) => {
       const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-      if (!isInProgressStatus(frontmatter)) return [];
-      const types = frontmatterValues(frontmatter.type);
-      const isBook = types.includes("📚") || types.some((type) => /^book$/i.test(type));
-      const isGame = types.includes("🎮") || types.some((type) => /^game$/i.test(type));
-      if (!isGame && !isBook) return [];
-      const type: ProgressPlanItem["type"] = isGame ? "game" : "book";
-      const emoji = type === "game" ? "🎮" : "📚";
-      const unit = "Ch.";
-      const totalValue = frontmatter.chapters;
+      if (libraryStatus(frontmatter) !== "playing") return [];
+      const type = MEDIA_ORDER.find(kind => isMediaNote(frontmatter, kind));
+      if (!type) return [];
+      const emoji = type === "game" ? "🎮" : type === "book" ? "📚" : type === "anime" ? "📺" : "🎬";
+      const unit = type === "anime" ? "Ep." : type === "movie" ? "" : "Ch.";
+      const totalValue = type === "anime" ? frontmatter.episodes : type === "movie" ? undefined : frontmatter.chapters;
       const total = nonNegativeInteger(totalValue);
-      const progress = nonNegativeInteger(frontmatter.progress);
+      const progress = type === "movie" ? null : nonNegativeInteger(frontmatter.progress);
       return [{
         file,
         title: frontmatterText(frontmatter.title) || file.basename,
@@ -110,13 +105,14 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       }];
     })
     .sort((left, right) => {
-      const typeOrder = { game: 0, book: 1 };
+      const typeOrder = { game: 0, book: 1, anime: 2, movie: 3 };
       return typeOrder[left.type] - typeOrder[right.type] || left.title.localeCompare(right.title);
     });
 }
 
 function progressTask(item: ProgressPlanItem): string {
-  const action = item.type === "game" ? "Play" : "Read";
+  if (item.type === "movie") return `- [ ] ${item.emoji} Watch [[${item.file.basename}]]`;
+  const action = item.type === "game" ? "Play" : item.type === "book" ? "Read" : "Watch";
   return `- [ ] ${item.emoji} ${action} [[${item.file.basename}]] ${item.unit} ${item.next}`;
 }
 
@@ -183,16 +179,16 @@ export class ActivityModal extends Modal {
     const planner = this.contentEl.createDiv({ cls: "obsidian-eve-progress-planner" });
     const items = progressPlanItems(this.app, this.coverField);
     if (!items.length) {
-      planner.createEl("p", { text: "No in-progress game or book notes were found.", cls: "obsidian-eve-muted" });
+      planner.createEl("p", { text: "No in-progress game, book, anime, or movie notes were found.", cls: "obsidian-eve-muted" });
       return;
     }
     const list = planner.createDiv({ cls: "obsidian-eve-progress-plan-list" });
-    for (const type of ["game", "book"] as const) {
+    for (const type of ["game", "book", "anime", "movie"] as const) {
       const groupItems = items.filter((candidate) => candidate.type === type);
       if (!groupItems.length) continue;
       const group = list.createDiv({ cls: "obsidian-eve-progress-plan-group" });
       for (const item of groupItems) {
-        const planningLabel = `Plan next ${item.unit} for ${item.title}`;
+        const planningLabel = item.type === "movie" ? `Plan movie ${item.title}` : `Plan next ${item.unit} for ${item.title}`;
         const row = group.createDiv({ cls: "obsidian-eve-progress-plan-row", attr: { role: "checkbox", tabindex: "0", "aria-checked": "false", "aria-label": planningLabel } });
         if (item.coverUrl) row.createEl("img", { cls: "obsidian-eve-progress-plan-cover", attr: { src: item.coverUrl, alt: `Cover for ${item.title}` } });
         else row.createSpan({ cls: "obsidian-eve-progress-plan-cover is-missing", attr: { "aria-label": "Cover unavailable" } });

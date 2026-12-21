@@ -8,11 +8,14 @@ export const DASHBOARD_SHORTCUTS = [
   { id: "devs", label: "Open Devs", icon: "code-2" },
   { id: "books", label: "Open Books", icon: "book-open" },
   { id: "mindsets", label: "Open Mindsets", icon: "heart" },
+  { id: "anime", label: "Open Anime", icon: "tv" },
+  { id: "movies", label: "Open Movies", icon: "film" },
+  { id: "podcasts", label: "Open Podcasts", icon: "headphones" },
   { id: "infras", label: "Open Infras", icon: "cloud" }
 ] as const;
 
 export type DashboardShortcut = typeof DASHBOARD_SHORTCUTS[number]["id"];
-export const DEFAULT_DASHBOARD_SHORTCUTS = DASHBOARD_SHORTCUTS.filter(item => item.id !== "infras").map(item => item.id);
+export const DEFAULT_DASHBOARD_SHORTCUTS = DASHBOARD_SHORTCUTS.filter(item => item.id !== "infras" && item.id !== "anime" && item.id !== "movies" && item.id !== "podcasts").map(item => item.id);
 
 export function normalizeDashboardShortcuts(value: unknown): DashboardShortcut[] {
   if (!Array.isArray(value)) return [...DEFAULT_DASHBOARD_SHORTCUTS];

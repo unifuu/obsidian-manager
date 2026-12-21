@@ -1,10 +1,12 @@
+import { addSidebarMore, createSidebarSection, SIDEBAR_FILTER_LIMIT } from "../shared/dashboard-sidebar";
+import { addDashboardAliasToggle, renderDashboardAliases, type DashboardAliasPreferences } from "../shared/dashboard-aliases";
 import { App, Component, ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { CATEGORIES, coverUrl, mediaFolderPaths, mediaNotes, type MediaFolderSetting } from "../media-library/library-notes";
 import {
-  formatHours, labelValues, progressPercent, STATUS_LABELS, toLibraryMedia,
+  formatHours, labelValues, markMovieWatched, progressPercent, STATUS_LABELS, toLibraryMedia,
   type LibraryItem, type LibraryStatus
 } from "../media-library/library-model";
-import type { MediaKind } from "../media-library/matching";
+import { localDate, type MediaKind } from "../media-library/matching";
 import { ScheduleDatesModal } from "../schedule/schedule-dates-modal";
 import { addDashboardRibbonIcon } from "../shared/dashboard-tooltips";
 
@@ -12,8 +14,10 @@ import { createScheduleBoardState, ScheduleBoard, type ScheduleArtworkSpeedSetti
 import type { TimelineColorOptions } from "../timeline/folder-colors";
 
 const PAGE_SIZE = 50;
+type FilterKey = "group" | "origin" | "series";
 
 export interface MediaDashboardActions {
+  aliasPreferences: DashboardAliasPreferences;
   getFolder: MediaFolderSetting;
   getCoverField: () => string;
   getTimelineColors: () => TimelineColorOptions;
@@ -27,11 +31,12 @@ interface MediaNote {
   entry: LibraryItem;
   aliases: string[];
   groups: string[];
+  series: string[];
   searchable: string;
 }
 
 export function createMediaNotesState() {
-  return { group: "", origin: "", platformsOpen: true, originsOpen: true, dlc: "all" as "all" | "base" | "dlc", status: "all" as LibraryStatus | "all", sort: "title" as "title" | "recent", query: "", limit: PAGE_SIZE };
+  return { group: "", origin: "", series: "", sectionsOpen: { group: true, origin: true, series: true }, expanded: new Set<FilterKey>(), dlc: "all" as "all" | "base" | "dlc", status: "all" as LibraryStatus | "all", sort: "title" as "title" | "recent", query: "", limit: PAGE_SIZE };
 }
 
 export class MediaNotesBoard extends Component {
@@ -41,6 +46,7 @@ export class MediaNotesBoard extends Component {
   private search!: HTMLInputElement;
   private categories!: HTMLElement;
   private mobileCategories!: HTMLSelectElement;
+  private mobileSeries?: HTMLSelectElement;
   private mobileOrigins?: HTMLSelectElement;
   private results!: HTMLElement;
   private list!: HTMLElement;
@@ -51,6 +57,10 @@ export class MediaNotesBoard extends Component {
   ) {
     super();
     this.category = CATEGORIES[kind];
+  }
+
+  private get groupsBySeries(): boolean {
+    return this.kind === "anime" || this.kind === "movie";
   }
 
   onload(): void {
@@ -82,14 +92,21 @@ export class MediaNotesBoard extends Component {
       this.search.focus();
     };
     this.mobileCategories = toolbar.createEl("select", {
-      cls: "manager-devs-category-select", attr: { "aria-label": this.kind === "book" ? "Filter by category" : "Filter by platform" }
+      cls: "manager-devs-category-select", attr: { "aria-label": this.kind === "game" ? "Filter by platform" : this.groupsBySeries ? "Filter by series" : "Filter by category" }
     });
     this.mobileCategories.onchange = () => this.selectGroup(this.mobileCategories.value);
-    if (this.kind === "game") {
+    if (this.kind !== "book") {
       const origins = this.mobileOrigins = toolbar.createEl("select", {
         cls: "manager-devs-category-select", attr: { "aria-label": "Filter by origin" }
       });
       origins.onchange = () => this.selectGroup(origins.value, "origin");
+    }
+
+    if (this.kind === "game") {
+      this.mobileSeries = toolbar.createEl("select", {
+        cls: "manager-devs-category-select", attr: { "aria-label": "Filter by series" }
+      });
+      this.mobileSeries.onchange = () => this.selectGroup(this.mobileSeries!.value, "series");
     }
 
     if (this.kind === "game") {
@@ -102,6 +119,8 @@ export class MediaNotesBoard extends Component {
         this.state.dlc = dlc.value as typeof this.state.dlc;
         this.resetResults();
       };
+    }
+    if (this.kind !== "book") {
       const statuses = (Object.keys(STATUS_LABELS) as LibraryStatus[]).map(value => [value, this.statusLabel(value)] as const);
       this.addButtonGroup(toolbar, "manager-mindsets-status-filter", "Filter by status",
         [["all", "All"], ...statuses], this.state.status, value => { this.state.status = value; });
@@ -156,15 +175,17 @@ export class MediaNotesBoard extends Component {
     this.notes = Array.from(mediaNotes(this.app, this.actions.getFolder, [this.kind], missing), ({ file, properties }) => {
       const entry = toLibraryMedia(this.kind, file.path, file.basename, properties);
       const aliases = [...new Set(labelValues(properties.aliases))].filter(alias => alias !== entry.title);
-      const labels = this.kind === "book" ? entry.categories ?? [] : entry.platforms;
-      const groups = labels.length ? labels : [this.kind === "book" ? "Uncategorized" : "No platform"];
-      const searchable = [file.path, entry.title, ...aliases, ...groups, ...entry.creators, ...entry.origins, ...labelValues(properties.tags)]
+      const series = this.kind === "book" ? [] : [...new Set(labelValues(properties.series))];
+      const labels = this.kind === "game" ? entry.platforms : this.groupsBySeries ? series : entry.categories ?? [];
+      const groups = labels.length ? labels : [this.kind === "game" ? "No platform" : this.groupsBySeries ? "No series" : "Uncategorized"];
+      const searchable = [file.path, entry.title, ...aliases, ...groups, ...series, ...entry.creators, ...entry.origins, ...labelValues(properties.tags)]
         .join(" ").toLocaleLowerCase();
-      return { file, entry, aliases, groups, searchable };
+      return { file, entry, aliases, groups, series, searchable };
     });
     this.missingFolder = missing.has(this.kind);
     if (this.state.group && !this.notes.some(note => note.groups.includes(this.state.group))) this.state.group = "";
     if (this.state.origin && !this.notes.some(note => note.entry.origins.includes(this.state.origin))) this.state.origin = "";
+    if (this.state.series && !this.notes.some(note => this.gameSeries(note).includes(this.state.series))) this.state.series = "";
     this.renderGroups();
     this.renderResults();
   }
@@ -190,7 +211,7 @@ export class MediaNotesBoard extends Component {
     return status === "playing" ? this.category.active : STATUS_LABELS[status];
   }
 
-  private selectGroup(group: string, key: "group" | "origin" = "group"): void {
+  private selectGroup(group: string, key: FilterKey = "group"): void {
     this.state[key] = group;
     this.renderGroups();
     this.resetResults();
@@ -201,46 +222,40 @@ export class MediaNotesBoard extends Component {
     this.renderResults();
   }
 
-  private renderGroups(): void {
-    this.categories.empty();
-    if (this.kind === "book") {
-      this.categories.createEl("h2", { text: "Categories" });
-      this.renderFilter(this.categories, this.mobileCategories, "group", "All notes", note => note.groups);
-      return;
-    }
-
-    const platforms = this.filterSection("Platforms", "platformsOpen", this.state.group);
-    this.renderFilter(platforms, this.mobileCategories, "group", "All platforms", note => note.groups);
-    const origins = this.filterSection("Origins", "originsOpen", this.state.origin);
-    if (this.mobileOrigins) {
-      this.renderFilter(origins, this.mobileOrigins, "origin", "All origins", note => [...new Set(note.entry.origins)]);
-    }
+  private gameSeries(note: MediaNote): string[] {
+    return note.series.length ? note.series : ["No series"];
   }
 
-  private filterSection(title: string, key: "platformsOpen" | "originsOpen", selected: string): HTMLElement {
-    const section = this.categories.createEl("details", { cls: "manager-media-sidebar-section" });
-    section.open = this.state[key];
-    const summary = section.createEl("summary");
-    setIcon(summary.createSpan({ cls: "manager-media-sidebar-chevron", attr: { "aria-hidden": "true" } }), "chevron-right");
-    summary.createSpan({ text: title });
-    if (selected) summary.createSpan({ cls: "manager-media-sidebar-selected", text: selected });
-    section.ontoggle = () => {
-      if (section.isConnected) this.state[key] = section.open;
-    };
-    return section.createDiv({ cls: "manager-media-sidebar-options" });
+  private renderGroups(): void {
+    this.categories.empty();
+    const section = (title: string, key: FilterKey) =>
+      createSidebarSection(this.categories, title, this.state.sectionsOpen[key],
+        open => { this.state.sectionsOpen[key] = open; }, this.state[key]);
+    const groupTitle = this.kind === "game" ? "Platforms" : this.groupsBySeries ? "Series" : "Categories";
+    this.renderFilter(section(groupTitle, "group"), this.mobileCategories, "group",
+      this.kind === "book" ? "All notes" : `All ${groupTitle.toLowerCase()}`, note => note.groups);
+    if (this.mobileSeries) {
+      this.renderFilter(section("Series", "series"), this.mobileSeries, "series", "All series", note => this.gameSeries(note));
+    }
+    if (this.mobileOrigins) {
+      this.renderFilter(section("Origins", "origin"), this.mobileOrigins, "origin", "All origins", note => [...new Set(note.entry.origins)]);
+    }
   }
 
   private renderFilter(
-    container: HTMLElement, mobile: HTMLSelectElement, key: "group" | "origin",
+    container: HTMLElement, mobile: HTMLSelectElement, key: FilterKey,
     allLabel: string, labels: (note: MediaNote) => readonly string[]
   ): void {
     const counts = new Map<string, number>();
     for (const note of this.notes) for (const label of labels(note)) counts.set(label, (counts.get(label) ?? 0) + 1);
     const groups = [...counts].sort(([a, countA], [b, countB]) =>
-      (this.kind === "game" ? countB - countA : 0) || a.localeCompare(b));
+      countB - countA || a.localeCompare(b));
+    const topKeys = new Set(groups.slice(0, SIDEBAR_FILTER_LIMIT).map(([key]) => key));
     mobile.empty();
     for (const [value, count] of [["", this.notes.length] as const, ...groups]) {
       const label = value || allLabel;
+      mobile.createEl("option", { value, text: label });
+      if (value && value !== this.state[key] && !this.state.expanded.has(key) && !topKeys.has(value)) continue;
       const button = container.createEl("button", {
         cls: "manager-devs-category",
         attr: { type: "button", "aria-pressed": String(value === this.state[key]), "data-media-filter": key }
@@ -252,7 +267,15 @@ export class MediaNotesBoard extends Component {
         this.selectGroup(value, key);
         this.categories.querySelector<HTMLButtonElement>(`[data-media-filter="${key}"][aria-pressed="true"]`)?.focus();
       };
-      mobile.createEl("option", { value, text: label });
+    }
+    if (groups.length > SIDEBAR_FILTER_LIMIT) {
+      addSidebarMore(container, allLabel.replace(/^All /, ""), this.state.expanded.has(key), () => {
+        if (this.state.expanded.has(key)) this.state.expanded.delete(key);
+        else this.state.expanded.add(key);
+        this.renderGroups();
+        this.categories.querySelector<HTMLButtonElement>(`[data-sidebar-section="${key}"] .manager-sidebar-more`)?.focus();
+      });
+      container.setAttribute("data-sidebar-section", key);
     }
     mobile.value = this.state[key];
   }
@@ -260,6 +283,7 @@ export class MediaNotesBoard extends Component {
   private renderResults(): void {
     const terms = this.search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const matches = this.notes.filter(note => (!this.state.group || note.groups.includes(this.state.group))
+      && (!this.state.series || this.gameSeries(note).includes(this.state.series))
       && (!this.state.origin || note.entry.origins.includes(this.state.origin))
       && (this.state.status === "all" || note.entry.status === this.state.status)
       && (this.kind !== "game" || this.state.dlc === "all" || Boolean(note.entry.isDlc) === (this.state.dlc === "dlc"))
@@ -268,7 +292,7 @@ export class MediaNotesBoard extends Component {
       || a.entry.title.localeCompare(b.entry.title, undefined, { numeric: true, sensitivity: "base" })
       || a.file.path.localeCompare(b.file.path));
     this.results.empty();
-    this.results.createEl("h2", { text: [this.state.group, this.state.origin].filter(Boolean).join(" · ") || "All notes" });
+    this.results.createEl("h2", { text: [this.state.group, this.state.series, this.state.origin].filter(Boolean).join(" · ") || "All notes" });
     this.results.createSpan({ cls: "manager-devs-muted", text: `${matches.length} ${matches.length === 1 ? "note" : "notes"}` });
     this.list.empty();
     if (!matches.length) {
@@ -294,7 +318,7 @@ export class MediaNotesBoard extends Component {
     const { file, entry, aliases } = note;
     const row = list.createEl("li");
     const main = row.createDiv({ cls: "manager-media-note-main" });
-    const open = main.createEl("button", { cls: "manager-devs-note", attr: { type: "button" } });
+    const open = main.createEl("button", { cls: "manager-devs-note", attr: { type: "button", "aria-haspopup": "menu", "aria-keyshortcuts": "Shift+F10" } });
     const icon = open.createSpan({ cls: "manager-devs-note-icon", attr: { "aria-hidden": "true" } });
     const properties = this.app.metadataCache.getFileCache(file)?.frontmatter;
     const cover = coverUrl(this.app, file, properties?.[this.actions.getCoverField()]);
@@ -315,57 +339,61 @@ export class MediaNotesBoard extends Component {
     for (const flag of entry.originFlags) {
       heading.createSpan({ text: flag.emoji, attr: { role: "img", "aria-label": flag.label } });
     }
-    heading.createSpan({ cls: "manager-devs-note-title", text: entry.title });
-    const categories = this.kind === "book" && !this.state.group ? entry.categories ?? [] : [];
-    if (aliases.length) {
-      heading.createSpan({ cls: "manager-devs-muted manager-media-note-alias", text: aliases[0] });
-    }
-    if (aliases.length > 1) {
-      const more = main.createEl("button", {
-        cls: "manager-media-note-more-aliases",
-        text: `+${aliases.length - 1}`,
-        attr: { type: "button", "aria-label": `More aliases for ${entry.title}`, "aria-haspopup": "menu" }
-      });
-      more.onclick = () => {
-        const menu = new Menu();
-        for (const alias of aliases.slice(1)) {
-          menu.addItem(item => item.setTitle(alias).onClick(() => open.click()));
-        }
-        const position = more.getBoundingClientRect();
-        menu.showAtPosition({ x: position.left, y: position.bottom }, more.ownerDocument);
-      };
-    }
+    heading.createSpan({ cls: "manager-devs-note-title", text: entry.title, attr: { title: entry.title } });
+    renderDashboardAliases(identity, aliases);
+    const categories = this.kind !== "game" && !this.state.group
+      ? this.groupsBySeries ? note.series : entry.categories ?? []
+      : [];
     const showPlaytime = this.kind === "game" && entry.playtime !== undefined;
-    if (entry.creators.length || categories.length || showPlaytime || entry.isDlc) {
-      const metadata = identity.createSpan({ cls: "manager-media-note-metadata" });
-      const chip = (text: string, kind: "creator" | "playtime" | "dlc") =>
-        metadata.createSpan({ cls: `manager-media-note-chip is-${kind}`, text });
-      entry.creators.forEach(creator => chip(creator, "creator"));
-      for (const category of categories) metadata.createSpan({ cls: "manager-devs-category-pill", text: category });
-      if (showPlaytime && entry.playtime !== undefined) chip(formatHours(entry.playtime), "playtime");
-      if (entry.isDlc) chip("DLC", "dlc");
+    const percent = progressPercent(entry);
+    const metadata = identity.createSpan({ cls: "manager-media-note-metadata" });
+    const chip = (text: string, kind: "creator" | "playtime" | "dlc") =>
+      metadata.createSpan({ cls: `manager-media-note-chip is-${kind}`, text });
+    entry.creators.forEach(creator => chip(creator, "creator"));
+    for (const category of categories) metadata.createSpan({ cls: "manager-devs-category-pill", text: category });
+    if (showPlaytime && entry.playtime !== undefined) chip(formatHours(entry.playtime), "playtime");
+    if (entry.isDlc) chip("DLC", "dlc");
+    if (percent !== undefined) {
+      const label = this.kind === "anime" ? "Episode progress" : "Chapter progress";
+      metadata.createSpan({
+        cls: "manager-media-note-chip is-progress", text: `${percent}%`,
+        attr: { "aria-label": `${label}: ${percent}%` }
+      });
     }
+    metadata.createSpan({
+      cls: `manager-media-note-status manager-mindsets-status is-${entry.status}${entry.status === "completed" ? " is-done" : ""}`,
+      text: this.statusLabel(entry.status)
+    });
     open.onclick = () => void this.app.workspace.getLeaf(true).openFile(file).catch(() => new Notice("Could not open this note."));
 
-    const details = row.createDiv({ cls: "manager-media-note-details" });
-    const percent = progressPercent(entry);
-    if (percent !== undefined) details.createSpan({ cls: "manager-devs-muted", text: `${percent}%`, attr: { title: "Chapter progress" } });
-    details.createSpan({ cls: `manager-media-note-status manager-mindsets-status is-${entry.status}${entry.status === "completed" ? " is-done" : ""}`, text: this.statusLabel(entry.status) });
-    const actions = row.createEl("button", {
-      cls: "manager-media-note-actions", attr: { type: "button", "aria-label": `Actions for ${entry.title}`, "aria-haspopup": "menu" }
-    });
-    setIcon(actions, "ellipsis");
-    actions.onclick = () => {
+    const showActions = (position: { x: number; y: number }) => {
       const menu = new Menu();
-      menu.addItem(item => item.setTitle("Update progress").setIcon("list-checks").onClick(() => this.actions.openProgress(file)));
+      if (this.kind === "movie" && entry.status !== "completed") {
+        menu.addItem(item => item.setTitle("Mark watched").setIcon("check").onClick(() => {
+          void this.app.fileManager.processFrontMatter(file, properties => markMovieWatched(properties, localDate(new Date())))
+            .then(() => this.refresh())
+            .catch(() => new Notice("Could not mark this movie watched."));
+        }));
+      }
+      menu.addItem(item => item.setTitle(this.kind === "movie" ? "Reset status" : "Update progress")
+        .setIcon("list-checks").onClick(() => this.actions.openProgress(file)));
       menu.addItem(item => item.setTitle("Manage schedule").setIcon("calendar-range").onClick(() => {
         new ScheduleDatesModal(this.app, file, entry.title, () => this.refresh()).open();
       }));
       menu.addItem(item => item.setTitle("Fill metadata").setIcon("sparkles").onClick(() => {
         void this.actions.fillMetadata(file).catch(() => new Notice("Could not fill metadata for this note."));
       }));
-      const position = actions.getBoundingClientRect();
-      menu.showAtPosition({ x: position.left, y: position.bottom }, actions.ownerDocument);
+      menu.showAtPosition(position, open.ownerDocument);
+    };
+    open.oncontextmenu = event => {
+      event.preventDefault();
+      showActions({ x: event.clientX, y: event.clientY });
+    };
+    open.onkeydown = event => {
+      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+      event.preventDefault();
+      const bounds = open.getBoundingClientRect();
+      showActions({ x: bounds.left, y: bounds.bottom });
     };
   }
 }
@@ -390,7 +418,9 @@ export function registerMediaNotesDashboard(
       const page = this.contentEl.createDiv({ cls: "manager-today-page" });
       const header = page.createDiv({ cls: "manager-today-header manager-devs-header" });
       header.createEl("h1", { text: category.label });
-      this.scheduleToggle = header.createEl("button", {
+      const controls = header.createDiv({ cls: "manager-today-actions" });
+      addDashboardAliasToggle(actions.aliasPreferences, controls, page, viewType);
+      this.scheduleToggle = controls.createEl("button", {
         cls: "manager-media-schedule-toggle",
         attr: { type: "button", "aria-expanded": String(this.scheduleOpen) }
       });
