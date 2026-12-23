@@ -744,6 +744,20 @@
   content: ""; height: 1px; background: var(--background-modifier-border); flex: 1; order: 1;
 }
 .manager-today-section-header > :not(h2), .manager-daily-timeline .manager-history-day-header > :not(h2) { order: 2; }
+.manager-today-current-log {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  order: 2;
+  min-width: 0;
+  max-width: min(55%, 32rem);
+  color: color-mix(in srgb, var(--text-normal) 55%, var(--manager-today-current-log-color, var(--text-muted)) 45%);
+  font-size: var(--font-ui-small);
+}
+.manager-today-current-log[hidden] { display: none; }
+.manager-today-current-log-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manager-today-current-log-title a { color: inherit; }
+.manager-today-current-log-elapsed { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .manager-today-panel { background: transparent; border: 0; padding: 4px 0; border-radius: 0; }
 .manager-today-section-tasks .manager-today-panel,
 .manager-review-day .manager-today-panel,

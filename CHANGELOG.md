@@ -2,6 +2,11 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.30
+
+- Show today’s current Timeline activity and a live count-up in the Dashboard Log heading.
+- Show the current activity’s Timeline color, folder emoji, and clickable note links, and wrap the elapsed time in parentheses.
+
 ## 0.1.29
 
 - Fixed a crash when opening or restoring Devs and Podcasts dashboards where `getViewType()` ran during `super(leaf)` before `this.options` was assigned.

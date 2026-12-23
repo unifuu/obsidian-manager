@@ -3,6 +3,8 @@ import { FocusReviewModal } from "../timeline/focus-review";
 import { DASHBOARD_SHORTCUTS, type DashboardShortcut } from "./dashboard-icons";
 import { TimelineReminder } from "../timeline/timeline-reminder";
 import { FrequentLogModal } from "../timeline/frequent-log-modal";
+import { timelineNoteColor } from "../timeline/timeline-cover";
+import { renderTimelineTitle } from "../timeline/timeline-title";
 import { attachJottingLinks } from "./jotting-links";
 import { defaultJottingTime, formatMinutes, resolveJottingTime, shiftJottingTime } from "../timeline/jotting-time";
 import { renderDailyTimeline } from "../timeline/daily-timeline";
@@ -222,6 +224,59 @@ class TodayView extends ItemView {
       const logTitle = captureHeader.createEl("h2", { cls: "manager-dashboard-heading" });
       setIcon(logTitle.createSpan({ cls: "manager-dashboard-heading-icon" }), "notebook-pen");
       logTitle.createSpan({ text: "Log" });
+      if (isToday) {
+        const currentLog = captureHeader.createDiv({ cls: "manager-today-current-log", attr: { role: "status", "aria-label": "Current Timeline activity" } });
+        const currentTitle = currentLog.createSpan({ cls: "manager-today-current-log-title" });
+        const elapsed = currentLog.createSpan({ cls: "manager-today-current-log-elapsed" });
+        let latestTime: number | undefined;
+        let revision = 0;
+        let refreshTimer: number | undefined;
+        const updateElapsed = () => {
+          if (latestTime === undefined) return;
+          const seconds = Math.max(0, Math.floor((Date.now() - latestTime) / 1000));
+          const hours = Math.floor(seconds / 3600);
+          const minutes = Math.floor(seconds / 60) % 60;
+          const time = hours ? `${hours}h ${String(minutes).padStart(2, "0")}m` : minutes ? `${minutes} min` : `${seconds} sec`;
+          elapsed.setText(`(${time})`);
+        };
+        const updateCurrentLog = async () => {
+          const expected = ++revision;
+          try {
+            const latest = await this.notes.latestLog();
+            if (generation !== this.generation || expected !== revision) return;
+            latestTime = latest?.time;
+            currentTitle.empty();
+            const { folder, rules } = this.getTimelineColors();
+            if (latest?.detail) {
+              const sourcePath = latest.path || this.notes.dailyPath(day);
+              currentLog.style.setProperty("--manager-today-current-log-color",
+                timelineNoteColor(this.app, latest.detail, latest.path, sourcePath, latest.relatedNotes, rules, folder) ?? "var(--text-muted)");
+              renderTimelineTitle(this.app, currentTitle, latest.detail.replace(/[\s\u0000]+/g, " ").trim(),
+                latest.path, sourcePath, rules);
+            } else {
+              currentLog.style.removeProperty("--manager-today-current-log-color");
+            }
+            currentLog.hidden = !latestTime;
+            updateElapsed();
+          } catch (error) {
+            if (generation === this.generation && expected === revision) {
+              new Notice("Could not read the current Timeline log. " + (error instanceof Error ? error.message : String(error)));
+            }
+          }
+        };
+        scope.register(this.notes.subscribe(changed => {
+          if (changed !== day) return;
+          window.clearTimeout(refreshTimer);
+          refreshTimer = window.setTimeout(() => { void updateCurrentLog(); }, 60);
+        }));
+        scope.register(() => {
+          revision++;
+          window.clearTimeout(refreshTimer);
+          window.clearInterval(elapsedTimer);
+        });
+        const elapsedTimer = window.setInterval(updateElapsed, 1000);
+        void updateCurrentLog();
+      }
       const captureBox = composer.createDiv({ cls: "manager-today-capture-box" });
       const input = captureBox.createEl("textarea", { attr: { rows: "3", placeholder: "Write something…", "aria-label": "Log" } });
       logInput = input;
