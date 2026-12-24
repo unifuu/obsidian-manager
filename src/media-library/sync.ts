@@ -12,8 +12,6 @@ import { coverUrl } from "./library-notes";
 export interface GameLibrarySettings {
   psnGameFolder: string;
   gameTemplatePath: string;
-  movieLibraryFolder: string;
-  animeLibraryFolder: string;
   bookLibraryFolder: string;
   psnNpssoSecretId: string;
   psnClientSecretId: string;
@@ -25,8 +23,6 @@ export interface GameLibrarySettings {
 export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
   psnGameFolder: "Games",
   gameTemplatePath: "",
-  movieLibraryFolder: "Movies",
-  animeLibraryFolder: "Animes",
   bookLibraryFolder: "Books",
   psnNpssoSecretId: "",
   psnClientSecretId: "",
@@ -40,7 +36,7 @@ export function normalizeGameLibrarySettings(input: Partial<GameLibrarySettings>
   const links = input.nintendoNoteLinks && typeof input.nintendoNoteLinks === "object" && !Array.isArray(input.nintendoNoteLinks)
     ? Object.fromEntries(Object.entries(input.nintendoNoteLinks).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1].trim()).map(([id, path]) => [id, path.trim()]))
     : {};
-  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", ""), nintendoNoteLinks: links };
+  return { bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", ""), nintendoNoteLinks: links };
 }
 
 function supported(app: App): boolean {
@@ -106,7 +102,7 @@ export function renderMediaLibraryFolderSettings(container: HTMLElement, app: Ap
       settings.gameTemplatePath = value;
       await save();
     }, () => gameTemplate(app, "")));
-  for (const [key, name] of [["movieLibraryFolder", "Movie"], ["animeLibraryFolder", "Anime"], ["bookLibraryFolder", "Book"]] as const) {
+  for (const [key, name] of [["bookLibraryFolder", "Book"]] as const) {
     new Setting(container).setName(`${name} notes folder`).setDesc("Vault-relative folder, including subfolders. The library also recognizes the conventional emoji-prefixed folder when the default folder is missing.")
       .addText((text) => {
         const update = async (value: string) => { settings[key] = value.trim(); await save(); };

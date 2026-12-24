@@ -1,4 +1,4 @@
-export type ScheduleLane = "games" | "books" | "anime" | "movies";
+export type ScheduleLane = "games" | "books";
 
 export interface SchedulePeriod {
   start: string;
@@ -130,8 +130,6 @@ export function scheduleLane(properties: Frontmatter): ScheduleLane | undefined 
   const type = typeText(properties);
   if (type.includes("🎮") || type.includes("game")) return "games";
   if (type.includes("📚") || type.includes("book")) return "books";
-  if (type.includes("📺") || type.includes("anime")) return "anime";
-  if (type.includes("🎬") || type.includes("movie")) return "movies";
   return undefined;
 }
 
@@ -143,10 +141,9 @@ function numberValue(value: unknown): number | undefined {
 export function scheduleProgress(properties: Frontmatter): ScheduleItem["progress"] {
   const current = numberValue(properties.progress);
   const chapters = numberValue(properties.chapters);
-  const episodes = numberValue(properties.episodes);
-  const total = chapters ?? episodes;
+  const total = chapters;
   if (current === undefined || total === undefined || total <= 0) return undefined;
-  return { current: Math.min(current, total), total, label: chapters !== undefined ? "chapters" : "episodes" };
+  return { current: Math.min(current, total), total, label: "chapters" };
 }
 
 export function readSchedulePlan(properties: Frontmatter): { start?: string; target?: string } {

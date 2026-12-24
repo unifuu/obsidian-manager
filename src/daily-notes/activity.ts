@@ -20,7 +20,7 @@ interface ProgressPlanItem {
   file: TFile;
   title: string;
   emoji: string;
-  type: "game" | "book" | "anime" | "movie";
+  type: "game" | "book";
   unit: string;
   next: number;
   total: number;
@@ -87,11 +87,10 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       if (libraryStatus(frontmatter) !== "playing") return [];
       const type = MEDIA_ORDER.find(kind => isMediaNote(frontmatter, kind));
       if (!type) return [];
-      const emoji = type === "game" ? "🎮" : type === "book" ? "📚" : type === "anime" ? "📺" : "🎬";
-      const unit = type === "anime" ? "Ep." : type === "movie" ? "" : "Ch.";
-      const totalValue = type === "anime" ? frontmatter.episodes : type === "movie" ? undefined : frontmatter.chapters;
-      const total = nonNegativeInteger(totalValue);
-      const progress = type === "movie" ? null : nonNegativeInteger(frontmatter.progress);
+      const emoji = type === "game" ? "🎮" : "📚";
+      const unit = "Ch.";
+      const total = nonNegativeInteger(frontmatter.chapters);
+      const progress = nonNegativeInteger(frontmatter.progress);
       return [{
         file,
         title: frontmatterText(frontmatter.title) || file.basename,
@@ -105,14 +104,13 @@ function progressPlanItems(app: App, coverField: string): ProgressPlanItem[] {
       }];
     })
     .sort((left, right) => {
-      const typeOrder = { game: 0, book: 1, anime: 2, movie: 3 };
+      const typeOrder = { game: 0, book: 1 };
       return typeOrder[left.type] - typeOrder[right.type] || left.title.localeCompare(right.title);
     });
 }
 
 function progressTask(item: ProgressPlanItem): string {
-  if (item.type === "movie") return `- [ ] ${item.emoji} Watch [[${item.file.basename}]]`;
-  const action = item.type === "game" ? "Play" : item.type === "book" ? "Read" : "Watch";
+  const action = item.type === "game" ? "Play" : "Read";
   return `- [ ] ${item.emoji} ${action} [[${item.file.basename}]] ${item.unit} ${item.next}`;
 }
 
@@ -130,7 +128,7 @@ export function normalizeActivitySettings(source: Partial<ActivitySettings> | nu
           color: typeof activity.color === "string" && validColor(activity.color) ? activity.color : "#808080"
         };
       })
-      .filter((activity) => activity.property !== "📚" && activity.property !== "🎮" && activity.property !== "📺" && activity.property !== "💻")
+      .filter((activity) => activity.property !== "📚" && activity.property !== "🎮" && activity.property !== "📺" && activity.property !== "🎬" && activity.property !== "💻")
       .filter((activity) => activity.property && activity.label)
     : DEFAULT_ACTIVITIES.map((activity) => ({ ...activity }));
   return {
@@ -179,16 +177,16 @@ export class ActivityModal extends Modal {
     const planner = this.contentEl.createDiv({ cls: "obsidian-eve-progress-planner" });
     const items = progressPlanItems(this.app, this.coverField);
     if (!items.length) {
-      planner.createEl("p", { text: "No in-progress game, book, anime, or movie notes were found.", cls: "obsidian-eve-muted" });
+      planner.createEl("p", { text: "No in-progress game or book notes were found.", cls: "obsidian-eve-muted" });
       return;
     }
     const list = planner.createDiv({ cls: "obsidian-eve-progress-plan-list" });
-    for (const type of ["game", "book", "anime", "movie"] as const) {
+    for (const type of ["game", "book"] as const) {
       const groupItems = items.filter((candidate) => candidate.type === type);
       if (!groupItems.length) continue;
       const group = list.createDiv({ cls: "obsidian-eve-progress-plan-group" });
       for (const item of groupItems) {
-        const planningLabel = item.type === "movie" ? `Plan movie ${item.title}` : `Plan next ${item.unit} for ${item.title}`;
+        const planningLabel = `Plan next ${item.unit} for ${item.title}`;
         const row = group.createDiv({ cls: "obsidian-eve-progress-plan-row", attr: { role: "checkbox", tabindex: "0", "aria-checked": "false", "aria-label": planningLabel } });
         if (item.coverUrl) row.createEl("img", { cls: "obsidian-eve-progress-plan-cover", attr: { src: item.coverUrl, alt: `Cover for ${item.title}` } });
         else row.createSpan({ cls: "obsidian-eve-progress-plan-cover is-missing", attr: { "aria-label": "Cover unavailable" } });

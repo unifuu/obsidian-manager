@@ -1,7 +1,7 @@
 import { addDashboardRibbonIcon, disableDashboardTooltips } from "../shared/dashboard-tooltips";
 import { addIcon, ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
-import { localDate, MediaKind } from "./matching";
-import { bookCategoryGroups, completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
+import { MediaKind } from "./matching";
+import { bookCategoryGroups, completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
 
 import { renderShowcase } from "./showcase-view";
 import { coverUrl, CATEGORIES, mediaFolderPaths, MediaFolderSetting, mediaNotes } from "./library-notes";
@@ -36,7 +36,7 @@ class GameLibraryView extends ItemView {
   private entries: LibraryItem[] = [];
   private covers = new Map<string, string>();
   private kind: LibraryTab = "all";
-  private filters: Record<LibraryTab, Filters> = { all: newFilters("all"), game: newFilters("game"), movie: newFilters("movie"), anime: newFilters("anime"), book: newFilters("book") };
+  private filters: Record<LibraryTab, Filters> = { all: newFilters("all"), game: newFilters("game"), book: newFilters("book") };
   private get filter(): Filters { return this.kind === "game" && this.showcase ? this.showcaseFilters : this.filters[this.kind]; }
   private get category() { return this.kind === "all" ? ALL_CATEGORY : CATEGORIES[this.kind]; }
   private get visibleKinds(): readonly MediaKind[] { return this.kind === "all" ? MEDIA_ORDER : [this.kind]; }
@@ -167,10 +167,9 @@ class GameLibraryView extends ItemView {
     const grid = this.summaryEl.createDiv({ cls: "manager-library-metrics" });
     const isGame = this.kind === "game";
     const trackedProgress = this.entries.filter((entry) => progressPercent(entry) !== undefined).length;
-    const rated = this.entries.filter((entry) => entry.ratingValue !== undefined);
     const metrics = this.kind === "all" ? [
       ["Total media", String(summary.total), `${summary.counts["not-started"]} not started`],
-      ["In progress", String(summary.counts.playing), "Playing, reading, or watching"],
+      ["In progress", String(summary.counts.playing), "Playing or reading"],
       ["Completed", `${summary.completion}%`, `${summary.counts.completed} completed`],
       ["On hold", String(summary.counts["on-hold"]), "All media types"]
     ] : [
@@ -178,8 +177,7 @@ class GameLibraryView extends ItemView {
       [this.category.active, String(summary.counts.playing), `${summary.counts["on-hold"]} on hold`],
       ["Completed", `${summary.completion}%`, `${summary.counts.completed} completed`],
       isGame ? ["Total playtime", formatHours(summary.hours), `${summary.tracked} games with playtime`]
-        : this.kind === "movie" ? ["Rated movies", String(rated.length), `${summary.total - rated.length} without a numeric rating`]
-        : ["Tracked progress", String(trackedProgress), `${this.kind === "anime" ? "Episode" : "Chapter"} progress available`]
+        : ["Tracked progress", String(trackedProgress), "Chapter progress available"]
     ];
     for (const [label, value, detail] of metrics) {
       const metric = grid.createDiv({ cls: "manager-library-metric" });
@@ -307,7 +305,7 @@ class GameLibraryView extends ItemView {
     const sorts: [LibrarySort, string][] = this.filter.status === "completed" ? [["finished", "Date finished (newest first)"]] : this.kind === "game" ? GAME_SORT_OPTIONS : [
       ...(this.kind === "all" ? [["type", "Media type"]] as [LibrarySort, string][] : []),
       ["title", "Title (A–Z)"], ["released", "Release date"], ["rating", "Rating"], ["finished", "Date finished"],
-      ...(this.kind === "movie" ? [] : [["progress", this.kind === "all" ? "Progress" : this.kind === "anime" ? "Episode progress" : "Chapter progress"]] as [LibrarySort, string][])
+      ["progress", this.kind === "all" ? "Progress" : "Chapter progress"]
     ];
     for (const [value, text] of sorts) sort.createEl("option", { text, value });
     sort.value = this.filter.sort;
@@ -411,9 +409,9 @@ class GameLibraryView extends ItemView {
     if (game.kind === "game" && game.lastPlayed) body.createDiv({ text: `Last played ${game.lastPlayed}`, cls: "manager-library-muted" });
     if (game.finished && game.status === "completed") body.createDiv({ text: `Finished ${game.finished}`, cls: "manager-library-muted" });
     const progress = progressPercent(game);
-    const unit = game.kind === "anime" ? "Episodes" : "Chapters";
+    const unit = "Chapters";
     if (progress !== undefined) {
-      body.createDiv({ text: `${unit} ${game.progress}/${game.kind === "anime" ? game.episodes : game.chapters} (${progress}%)`, cls: "manager-library-muted" });
+      body.createDiv({ text: `${unit} ${game.progress}/${game.chapters} (${progress}%)`, cls: "manager-library-muted" });
       body.createEl("progress", { cls: "manager-library-bar", attr: { value: String(progress), max: "100", "aria-label": `${game.title} ${unit.toLowerCase()} progress` } });
     }
   }
@@ -422,15 +420,11 @@ class GameLibraryView extends ItemView {
     const menu = new Menu();
     menu.addItem((item) => item.setTitle("Open note").setIcon("file-text").onClick(() => void this.openNote(game.path)));
     menu.addItem((item) => item.setTitle("Manage schedule").setIcon("calendar-range").onClick(() => this.editMediaSchedule(game)));
-    if (game.kind === "movie") {
-      if (game.status !== "completed") menu.addItem((item) => item.setTitle("Mark watched").setIcon("check").onClick(() => void this.markWatched(game.path)));
-    } else {
-      menu.addItem((item) => item.setTitle("Update progress").setIcon("list-checks").onClick(() => {
-        const file = this.app.vault.getAbstractFileByPath(game.path);
-        if (file instanceof TFile) this.actions.openProgress(file);
-        else { new Notice("Media note no longer exists."); this.reload(); }
-      }));
-    }
+    menu.addItem((item) => item.setTitle("Update progress").setIcon("list-checks").onClick(() => {
+      const file = this.app.vault.getAbstractFileByPath(game.path);
+      if (file instanceof TFile) this.actions.openProgress(file);
+      else { new Notice("Media note no longer exists."); this.reload(); }
+    }));
     return menu;
   }
 
@@ -488,18 +482,6 @@ class GameLibraryView extends ItemView {
       if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 10) clearHold();
     });
     for (const eventName of ["pointerup", "pointercancel", "pointerleave"] as const) card.addEventListener(eventName, clearHold);
-  }
-
-  private async markWatched(path: string): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) { new Notice("Movie note no longer exists."); this.reload(); return; }
-    try {
-      await this.app.fileManager.processFrontMatter(file, (properties) => markMovieWatched(properties, localDate(new Date())));
-      new Notice("Movie marked watched.");
-      this.queueReload();
-    } catch (error) {
-      new Notice(`Could not update movie: ${error instanceof Error ? error.message : String(error)}`);
-    }
   }
 
   private async openNote(path: string): Promise<void> {

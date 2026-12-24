@@ -7,13 +7,12 @@ Feature code lives in dedicated folders under `src/`. The entry point `src/main.
 | Module | Responsibility |
 | --- | --- |
 | `cover-preview/` | Internal-link cover hover previews |
-| `daily-notes/` | Daily dashboard, journal feed, history, activity and task formatting |
+| `daily-notes/` | Daily dashboard, history, activity and task formatting |
 | `timeline/` | Daily-note Timeline, Log, and Apple Calendar integration |
 | `media-library/` | Media browsing, filtering, showcase, and game-platform synchronization |
-| `metadata/` | Media metadata providers, matching, origins, and title normalization |
-| `progress/` | Chapter and episode checklist progress |
+| `metadata/` | Game and book metadata providers, matching, origins, and title normalization |
+| `progress/` | Game and book chapter checklist progress |
 | `organizer/` | File and note organization, property history cleanup |
-| `text-normalization/` | Text conversion rules |
 | `shared/` | Common note-link parsing and resolution |
 
 The former `game-library/` source folder is now `media-library/`. Existing command IDs, workspace view IDs, and saved settings remain compatible.

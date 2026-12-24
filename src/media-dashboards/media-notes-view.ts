@@ -3,10 +3,10 @@ import { addDashboardAliasToggle, renderDashboardAliases, type DashboardAliasPre
 import { App, Component, ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { CATEGORIES, coverUrl, mediaFolderPaths, mediaNotes, type MediaFolderSetting } from "../media-library/library-notes";
 import {
-  formatHours, labelValues, markMovieWatched, progressPercent, STATUS_LABELS, toLibraryMedia,
+  formatHours, labelValues, progressPercent, STATUS_LABELS, toLibraryMedia,
   type LibraryItem, type LibraryStatus
 } from "../media-library/library-model";
-import { localDate, type MediaKind } from "../media-library/matching";
+import { type MediaKind } from "../media-library/matching";
 import { ScheduleDatesModal } from "../schedule/schedule-dates-modal";
 import { addDashboardRibbonIcon } from "../shared/dashboard-tooltips";
 
@@ -59,10 +59,6 @@ export class MediaNotesBoard extends Component {
     this.category = CATEGORIES[kind];
   }
 
-  private get groupsBySeries(): boolean {
-    return this.kind === "anime" || this.kind === "movie";
-  }
-
   onload(): void {
     const page = this.container;
     page.addClass("manager-devs", "manager-media-notes");
@@ -92,7 +88,7 @@ export class MediaNotesBoard extends Component {
       this.search.focus();
     };
     this.mobileCategories = toolbar.createEl("select", {
-      cls: "manager-devs-category-select", attr: { "aria-label": this.kind === "game" ? "Filter by platform" : this.groupsBySeries ? "Filter by series" : "Filter by category" }
+      cls: "manager-devs-category-select", attr: { "aria-label": this.kind === "game" ? "Filter by platform" : "Filter by category" }
     });
     this.mobileCategories.onchange = () => this.selectGroup(this.mobileCategories.value);
     if (this.kind !== "book") {
@@ -175,9 +171,9 @@ export class MediaNotesBoard extends Component {
     this.notes = Array.from(mediaNotes(this.app, this.actions.getFolder, [this.kind], missing), ({ file, properties }) => {
       const entry = toLibraryMedia(this.kind, file.path, file.basename, properties);
       const aliases = [...new Set(labelValues(properties.aliases))].filter(alias => alias !== entry.title);
-      const series = this.kind === "book" ? [] : [...new Set(labelValues(properties.series))];
-      const labels = this.kind === "game" ? entry.platforms : this.groupsBySeries ? series : entry.categories ?? [];
-      const groups = labels.length ? labels : [this.kind === "game" ? "No platform" : this.groupsBySeries ? "No series" : "Uncategorized"];
+      const series = this.kind === "game" ? [...new Set(labelValues(properties.series))] : [];
+      const labels = this.kind === "game" ? entry.platforms : entry.categories ?? [];
+      const groups = labels.length ? labels : [this.kind === "game" ? "No platform" : "Uncategorized"];
       const searchable = [file.path, entry.title, ...aliases, ...groups, ...series, ...entry.creators, ...entry.origins, ...labelValues(properties.tags)]
         .join(" ").toLocaleLowerCase();
       return { file, entry, aliases, groups, series, searchable };
@@ -231,7 +227,7 @@ export class MediaNotesBoard extends Component {
     const section = (title: string, key: FilterKey) =>
       createSidebarSection(this.categories, title, this.state.sectionsOpen[key],
         open => { this.state.sectionsOpen[key] = open; }, this.state[key]);
-    const groupTitle = this.kind === "game" ? "Platforms" : this.groupsBySeries ? "Series" : "Categories";
+    const groupTitle = this.kind === "game" ? "Platforms" : "Categories";
     this.renderFilter(section(groupTitle, "group"), this.mobileCategories, "group",
       this.kind === "book" ? "All notes" : `All ${groupTitle.toLowerCase()}`, note => note.groups);
     if (this.mobileSeries) {
@@ -342,7 +338,7 @@ export class MediaNotesBoard extends Component {
     heading.createSpan({ cls: "manager-devs-note-title", text: entry.title, attr: { title: entry.title } });
     renderDashboardAliases(identity, aliases);
     const categories = this.kind !== "game" && !this.state.group
-      ? this.groupsBySeries ? note.series : entry.categories ?? []
+      ? entry.categories ?? []
       : [];
     const showPlaytime = this.kind === "game" && entry.playtime !== undefined;
     const percent = progressPercent(entry);
@@ -354,7 +350,7 @@ export class MediaNotesBoard extends Component {
     if (showPlaytime && entry.playtime !== undefined) chip(formatHours(entry.playtime), "playtime");
     if (entry.isDlc) chip("DLC", "dlc");
     if (percent !== undefined) {
-      const label = this.kind === "anime" ? "Episode progress" : "Chapter progress";
+      const label = "Chapter progress";
       metadata.createSpan({
         cls: "manager-media-note-chip is-progress", text: `${percent}%`,
         attr: { "aria-label": `${label}: ${percent}%` }
@@ -368,15 +364,7 @@ export class MediaNotesBoard extends Component {
 
     const showActions = (position: { x: number; y: number }) => {
       const menu = new Menu();
-      if (this.kind === "movie" && entry.status !== "completed") {
-        menu.addItem(item => item.setTitle("Mark watched").setIcon("check").onClick(() => {
-          void this.app.fileManager.processFrontMatter(file, properties => markMovieWatched(properties, localDate(new Date())))
-            .then(() => this.refresh())
-            .catch(() => new Notice("Could not mark this movie watched."));
-        }));
-      }
-      menu.addItem(item => item.setTitle(this.kind === "movie" ? "Reset status" : "Update progress")
-        .setIcon("list-checks").onClick(() => this.actions.openProgress(file)));
+      menu.addItem(item => item.setTitle("Update progress").setIcon("list-checks").onClick(() => this.actions.openProgress(file)));
       menu.addItem(item => item.setTitle("Manage schedule").setIcon("calendar-range").onClick(() => {
         new ScheduleDatesModal(this.app, file, entry.title, () => this.refresh()).open();
       }));

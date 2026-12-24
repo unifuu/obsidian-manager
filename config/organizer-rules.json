@@ -15,10 +15,6 @@
     {
       "property": "author",
       "targetFolder": "☁️ Infras/Options/Authors"
-    },
-    {
-      "property": "director",
-      "targetFolder": "☁️ Infras/Options/Directors"
     }
   ],
   "embeddedImageFolderMappings": [
@@ -37,10 +33,6 @@
     {
       "noteFolder": "Games",
       "targetFolder": "☁️ Infras/Assets/Games"
-    },
-    {
-      "noteFolder": "Animes",
-      "targetFolder": "☁️ Infras/Assets/Animes"
     },
     {
       "noteFolder": "Journals",

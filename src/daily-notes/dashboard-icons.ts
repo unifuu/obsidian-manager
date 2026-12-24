@@ -1,27 +1,8 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
+import { DASHBOARD_SHORTCUTS, type DashboardShortcut } from "./dashboard-shortcut-model";
 
-export const DASHBOARD_SHORTCUTS = [
-  { id: "refresh", label: "Refresh and return to today", icon: "refresh-cw" },
-  { id: "dailyNote", label: "Open daily note", icon: "calendar-check" },
-  { id: "mediaLibrary", label: "Open Library", icon: "library" },
-  { id: "games", label: "Open Games", icon: "gamepad-2" },
-  { id: "devs", label: "Open Devs", icon: "code-2" },
-  { id: "books", label: "Open Books", icon: "book-open" },
-  { id: "mindsets", label: "Open Mindsets", icon: "heart" },
-  { id: "anime", label: "Open Anime", icon: "tv" },
-  { id: "movies", label: "Open Movies", icon: "film" },
-  { id: "podcasts", label: "Open Podcasts", icon: "headphones" },
-  { id: "infras", label: "Open Infras", icon: "cloud" }
-] as const;
-
-export type DashboardShortcut = typeof DASHBOARD_SHORTCUTS[number]["id"];
-export const DEFAULT_DASHBOARD_SHORTCUTS = DASHBOARD_SHORTCUTS.filter(item => item.id !== "infras" && item.id !== "anime" && item.id !== "movies" && item.id !== "podcasts").map(item => item.id);
-
-export function normalizeDashboardShortcuts(value: unknown): DashboardShortcut[] {
-  if (!Array.isArray(value)) return [...DEFAULT_DASHBOARD_SHORTCUTS];
-  const valid = value.filter((id): id is DashboardShortcut => DASHBOARD_SHORTCUTS.some(item => item.id === id));
-  return [...new Set(valid)];
-}
+export { DEFAULT_DASHBOARD_SHORTCUTS, normalizeDashboardShortcuts, type DashboardShortcut } from "./dashboard-shortcut-model";
+export { DASHBOARD_SHORTCUTS } from "./dashboard-shortcut-model";
 
 export class DashboardIconsModal extends Modal {
   private readonly enabled: DashboardShortcut[];

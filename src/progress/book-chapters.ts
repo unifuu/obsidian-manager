@@ -12,11 +12,9 @@ export function isChapterChecklistHeading(line: string): boolean {
   return title.toLocaleLowerCase() === "chapters";
 }
 
-export function parseProgressChecklist(content: string, section: "Chapters" | "Episodes"): ChecklistItem[] {
+export function parseProgressChecklist(content: string): ChecklistItem[] {
   const lines = content.split(/\r?\n/);
-  const headingIndex = lines.findIndex((line) => section === "Chapters"
-    ? isChapterChecklistHeading(line)
-    : /^##\s+Episodes\s*$/i.test(line));
+  const headingIndex = lines.findIndex(isChapterChecklistHeading);
   if (headingIndex < 0) return [];
   const endIndex = lines.findIndex((line, index) => index > headingIndex && /^#{1,2}\s/.test(line));
   const items: ChecklistItem[] = [];
@@ -34,8 +32,8 @@ export function initialProgress(items: ChecklistItem[], rawProgress: unknown, to
   return Math.max(0, Math.min(total, value));
 }
 
-export function updateProgressChecklist(content: string, progress: number, section: "Chapters" | "Episodes"): string {
-  const items = parseProgressChecklist(content, section);
+export function updateProgressChecklist(content: string, progress: number): string {
+  const items = parseProgressChecklist(content);
   if (!items.length) return content;
   const lines = content.split(/\r?\n/);
   const completed = Math.max(0, Math.round(progress));

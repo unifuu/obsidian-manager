@@ -1,6 +1,6 @@
 {
   "name": "obsidian-manager",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "A personal Obsidian vault manager with hover previews and file organization.",
   "main": "main.js",
   "scripts": {
@@ -8,13 +8,13 @@
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "test:focus-review": "esbuild tests/focus-review.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-focus-review-test.cjs && node /tmp/obsidian-manager-focus-review-test.cjs",
     "test:series-reference": "esbuild tests/series-reference.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-series-reference-test.cjs && node /tmp/obsidian-manager-series-reference-test.cjs",
-    "test:text-normalization": "esbuild tests/text-normalization.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-text-normalization-test.cjs && node /tmp/obsidian-manager-text-normalization-test.cjs",
     "test:book-chapters": "esbuild tests/book-chapters.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-book-chapters-test.cjs && node /tmp/obsidian-manager-book-chapters-test.cjs",
     "test:game-search-ranking": "esbuild tests/game-search-ranking.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-search-ranking-test.cjs && node /tmp/obsidian-manager-game-search-ranking-test.cjs",
     "test:organizer-images": "esbuild tests/organizer-images.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-organizer-images-test.cjs && node /tmp/obsidian-manager-organizer-images-test.cjs",
     "test:book-origin": "esbuild tests/book-origin.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-book-origin-test.cjs && node /tmp/obsidian-manager-book-origin-test.cjs",
     "test:game-library-sync": "esbuild tests/game-library-sync.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-library-sync-test.cjs && node /tmp/obsidian-manager-game-library-sync-test.cjs",
     "test:game-library-view": "esbuild tests/game-library-view.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-library-view-test.cjs && node /tmp/obsidian-manager-game-library-view-test.cjs",
+    "test:dashboard-shortcuts": "esbuild tests/dashboard-shortcuts.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-dashboard-shortcuts-test.cjs && node /tmp/obsidian-manager-dashboard-shortcuts-test.cjs",
     "test:schedule-artwork": "esbuild tests/schedule-artwork.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-schedule-artwork-test.cjs && node /tmp/obsidian-manager-schedule-artwork-test.cjs"
   },
   "author": "unifuu",

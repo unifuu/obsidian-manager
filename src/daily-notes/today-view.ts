@@ -26,12 +26,8 @@ type DashboardNavigation = {
   mediaLibrary: () => Promise<void>;
   devs: () => Promise<void>;
   mindsets: () => Promise<void>;
-  infras: () => Promise<void>;
   books: () => Promise<void>;
   games: () => Promise<void>;
-  anime: () => Promise<void>;
-  movies: () => Promise<void>;
-  podcasts: () => Promise<void>;
 };
 type DashboardTab = "Today" | "Scheduler" | "Stream" | "Review";
 
