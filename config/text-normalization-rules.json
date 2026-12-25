@@ -1,0 +1,13 @@
+{
+  "textNormalizationRules": [
+    { "from": "　", "to": " " },
+    { "from": "ー", "to": "-" },
+    { "from": "：", "to": ":" },
+    { "from": "！", "to": "!" },
+    { "from": "？", "to": "?" },
+    { "from": "＞", "to": ">" },
+    { "from": "”", "to": "\"" },
+    { "from": "’", "to": "'" },
+    { "from": "＠", "to": "@" }
+  ]
+}

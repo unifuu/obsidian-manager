@@ -23,4 +23,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
 fi
 mkdir -p "$plugin_dir/config"
 cp -p config/organizer-rules.json "$plugin_dir/config/"
+if [[ ! -f "$plugin_dir/config/text-normalization-rules.json" ]]; then
+	cp -p config/text-normalization-rules.json "$plugin_dir/config/"
+fi
 echo "Deployed Obsidian Manager to: $plugin_dir"

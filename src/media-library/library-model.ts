@@ -1,6 +1,7 @@
+import { completePlannedPeriod } from "../schedule/schedule-model";
 import { isMediaNote, type Frontmatter, type MediaKind } from "./matching";
 
-export const MEDIA_ORDER: readonly MediaKind[] = ["game", "book"];
+export const MEDIA_ORDER: readonly MediaKind[] = ["game", "book", "anime", "movie"];
 
 export type LibraryStatus = "playing" | "completed" | "on-hold" | "not-started";
 export type LibrarySort = "type" | "title" | "last-played" | "playtime" | "released" | "rating" | "progress" | "finished";
@@ -25,6 +26,7 @@ export interface LibraryItem {
   ratingValue?: number;
   progress?: number;
   chapters?: number;
+  episodes?: number;
   synced?: string;
 }
 
@@ -129,8 +131,8 @@ export function libraryStatus(properties: Frontmatter): LibraryStatus {
   if (properties.status === true) return "completed";
   if (properties.status === false) return "playing";
   const status = labelValues(properties.status)[0]?.toLowerCase();
-  if (status === "completed" || status === "finished" || status === "read") return "completed";
-  if (status === "playing" || status === "in progress" || status === "reading") return "playing";
+  if (status === "completed" || status === "finished" || status === "watched" || status === "read") return "completed";
+  if (status === "playing" || status === "in progress" || status === "watching" || status === "reading") return "playing";
   if (status === "on hold" || status === "paused" || status === "suspended") return "on-hold";
   if (status === "wishlist" || status === "not started" || status === "backlog") return "not-started";
   if (dateValue(properties.finished)) return "completed";
@@ -144,6 +146,7 @@ export function toLibraryGame(path: string, basename: string, properties: Frontm
 
 export function toLibraryMedia(kind: MediaKind, path: string, basename: string, properties: Frontmatter): LibraryItem {
   const chapters = numeric(properties.chapters);
+  const episodes = numeric(properties.episodes);
   const progress = numeric(properties.progress);
   const isDlc = kind === "game" && properties.dlc === true;
   const version = properties.version;
@@ -154,19 +157,20 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
     ...(kind !== "game" ? { categories: [...new Set(labelValues(properties.category))] } : {}),
     origins: [...new Set(labelValues(properties.origin))],
     originFlags: originFlags(properties.origin),
-    creators: [...new Set(labelValues(properties[kind === "book" ? "author" : "studio"]))],
+    creators: [...new Set(labelValues(properties[kind === "movie" ? "director" : kind === "book" ? "author" : "studio"]))],
     status: libraryStatus(properties),
     ...(isDlc ? { isDlc, version: typeof version === "number" && Number.isFinite(version) ? String(version) : labelValues(version)[0] } : {}),
     playtime: combinedPlaytime(properties, kind), lastPlayed: latestPlayDate(properties, kind),
     released: dateValue(properties.released), finished: dateValue(properties.finished), synced: (kind === "game" ? dateValue(properties.psn_synced) : undefined) ?? dateValue(properties.synced),
-    progress: progress === undefined ? undefined : Math.floor(progress),
-    chapters: chapters === undefined || chapters < 1 ? undefined : Math.floor(chapters),
+    progress: kind === "movie" || progress === undefined ? undefined : Math.floor(progress),
+    chapters: kind === "movie" || kind === "anime" || chapters === undefined || chapters < 1 ? undefined : Math.floor(chapters),
+    episodes: kind !== "anime" || episodes === undefined || episodes < 1 ? undefined : Math.floor(episodes),
     ...ratingInfo(properties.rating)
   };
 }
 
 export function progressPercent(game: LibraryItem): number | undefined {
-  const total = game.chapters;
+  const total = game.kind === "anime" ? game.episodes : game.chapters;
   if (!total || game.progress === undefined) return undefined;
   return Math.min(100, Math.round(game.progress / total * 100));
 }
@@ -281,3 +285,9 @@ export function originCounts(items: LibraryItem[]): [string, number][] {
 }
 
 // Used inside Obsidian’s frontmatter transaction.
+export function markMovieWatched(properties: Frontmatter, date: string): void {
+  if (!isMediaNote(properties, "movie")) throw new Error("This note is no longer a movie note.");
+  properties.status = true;
+  if (properties.finished === undefined || properties.finished === null || properties.finished === "") properties.finished = date;
+  completePlannedPeriod(properties, date);
+}

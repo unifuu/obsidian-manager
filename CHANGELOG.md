@@ -2,14 +2,6 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
-## 0.1.31
-
-- Removed Anime and Movies dashboards and support from Library, Scheduler, Daily Note Planner, Metadata Filler, Progress Tracker, settings, and organizer defaults.
-- Limited media progress, metadata, and scheduling to Games and Books.
-- Removed the Podcasts and Infras dashboards, their Dashboard shortcuts, and dashboard-specific folder settings.
-- Removed the Journals Feed view, ribbon icon, and command.
-- Removed the full-width character conversion command, ribbon icon, and settings.
-
 ## 0.1.30
 
 - Show today’s current Timeline activity and a live count-up in the Dashboard Log heading.

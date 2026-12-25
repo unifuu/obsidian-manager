@@ -1,6 +1,8 @@
 import type { DashboardAliasPreferences } from "./shared/dashboard-aliases";
+import { DEFAULT_PODCASTS_FOLDER, registerPodcastsDashboard } from "./podcasts-dashboard/podcasts-view";
 import {
   App,
+  MarkdownView,
   Notice,
   Plugin,
   PluginSettingTab,
@@ -30,8 +32,10 @@ import { ProgressTracker } from "./progress/progress";
 import { registerDailyTaskFormatting } from "./daily-notes/daily-tasks";
 import { registerDevsView } from "./devs-dashboard/devs-view";
 import { findDevTemplate, registerDevsLinkCreation } from "./devs-dashboard/dev-link-creation";
+import { registerJournalsView } from "./daily-notes/journals-view";
 import { registerTodayView } from "./daily-notes/today-view";
 import { DashboardIconsModal, DEFAULT_DASHBOARD_SHORTCUTS, normalizeDashboardShortcuts, type DashboardShortcut } from "./daily-notes/dashboard-icons";
+import { DEFAULT_INFRAS_FOLDER, registerInfrasView } from "./infras-dashboard/infras-view";
 import { registerMediaNotesDashboard } from "./media-dashboards/media-notes-view";
 import { refreshMindsetsViews, registerMindsetsView } from "./mindsets-dashboard/mindsets-view";
 import { DEFAULT_TIMELINE_FOLDER, normalizeTimelineFolder } from "./timeline/timeline-notes";
@@ -42,6 +46,12 @@ import { RuleSettingsNavigation } from "./settings/rule-settings-navigation";
 import { LocalSettingsWriter } from "./settings/local-settings-writer";
 import { addVaultFolderSuggest, addVaultTemplateSetting } from "./settings/settings-input-suggest";
 import { PropertyHistoryCleaner } from "./organizer/property-cleanup";
+import {
+  DEFAULT_TEXT_NORMALIZATION_RULES,
+  normalizeFullWidthCharacters,
+  normalizeTextNormalizationRules,
+  TextNormalizationRule
+} from "./text-normalization/text-normalization";
 import { registerGameLibraryView } from "./media-library/library-view";
 import type { MediaFolderSetting } from "./media-library/library-notes";
 import { DEFAULT_SCHEDULE_ARTWORK_ROLL_SPEED, SCHEDULE_ARTWORK_ROLL_SPEED_MIN, SCHEDULE_ARTWORK_ROLL_SPEED_MAX, SCHEDULE_ARTWORK_ROLL_SPEED_STEP, normalizeScheduleArtworkRollSpeed, registerScheduleView, type ScheduleArtworkSpeedSetting } from "./schedule/schedule-view";
@@ -54,6 +64,7 @@ import { CoverPreview } from "./cover-preview/cover-preview";
 import { registerReuseNoteTabs } from "./workspace-navigation/reuse-note-tabs";
 import { registerNoteLinkEmoji } from "./note-link-emoji/note-link-emoji";
 
+const TEXT_NORMALIZATION_RULES_CONFIG_PATH = "config/text-normalization-rules.json";
 const LEGACY_QUESTION_NOTE_TARGET_FOLDERS = new Set(["💬 Chats", "🍵 Mindset/Topics"]);
 
 function addVaultFolderSetting(
@@ -83,6 +94,7 @@ interface OrganizerRuleDefaults {
 interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLibrarySettings {
   coverField: string;
   imagesSourceFolder: string;
+  textNormalizationRules: TextNormalizationRule[];
   folderMappings: FolderMapping[];
   embeddedImageFolderMappings: FolderMapping[];
   timelineFolder: string;
@@ -90,6 +102,9 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLi
   timelineColorsFolder: string;
   mindsetsManagedFolders: string[] | null;
   devTemplatePath: string;
+  podcastsFolder: string;
+  infrasFolder: string;
+  infrasPins: string[];
   dashboardShortcuts: DashboardShortcut[];
   dashboardAliases: Record<string, boolean>;
   scheduleArtworkRollSpeed: number;
@@ -101,6 +116,7 @@ interface ObsidianEveSettings extends ActivitySettings, MetadataSettings, GameLi
 const DEFAULT_SETTINGS: ObsidianEveSettings = {
   coverField: "cover",
   imagesSourceFolder: "",
+  textNormalizationRules: [...DEFAULT_TEXT_NORMALIZATION_RULES],
   folderMappings: [],
   embeddedImageFolderMappings: [],
   timelineFolder: DEFAULT_TIMELINE_FOLDER,
@@ -108,6 +124,9 @@ const DEFAULT_SETTINGS: ObsidianEveSettings = {
   timelineColorsFolder: "",
   mindsetsManagedFolders: null,
   devTemplatePath: "",
+  podcastsFolder: DEFAULT_PODCASTS_FOLDER,
+  infrasFolder: DEFAULT_INFRAS_FOLDER,
+  infrasPins: [],
   dashboardShortcuts: [...DEFAULT_DASHBOARD_SHORTCUTS],
   dashboardAliases: {},
   scheduleArtworkRollSpeed: DEFAULT_SCHEDULE_ARTWORK_ROLL_SPEED,
@@ -125,6 +144,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private progressTracker!: ProgressTracker;
   private readonly settingsWriter = new LocalSettingsWriter(() => this.loadData(), patch => this.saveData(patch));
 
+  private refreshInfras?: () => void;
   private refreshDashboard?: () => void;
 
   async setDashboardShortcuts(icons: DashboardShortcut[]): Promise<void> {
@@ -140,6 +160,12 @@ export default class ObsidianEvePlugin extends Plugin {
     await this.settingsWriter.save({ scheduleArtworkRollSpeed: normalized });
     this.settings.scheduleArtworkRollSpeed = normalized;
     this.artworkSpeedListeners.forEach(listener => listener());
+  }
+
+  async setInfrasFolder(value: string): Promise<void> {
+    this.settings.infrasFolder = value.trim() ? normalizePath(value.trim()) : DEFAULT_INFRAS_FOLDER;
+    this.refreshInfras?.();
+    await this.settingsWriter.save({ infrasFolder: this.settings.infrasFolder });
   }
 
   async onload(): Promise<void> {
@@ -170,9 +196,21 @@ export default class ObsidianEvePlugin extends Plugin {
       }
     };
     const openDevsDashboard = registerDevsView(this, aliasPreferences, settingsReady);
+    const openPodcasts = registerPodcastsDashboard(this, () => this.settings.podcastsFolder, aliasPreferences, settingsReady);
     await settingsReady;
     new CoverPreview(this, () => this.settings.coverField).register();
     registerDailyTaskFormatting(this, this.app);
+    registerJournalsView(this);
+    const infras = registerInfrasView(this, {
+      getFolder: () => this.settings.infrasFolder,
+      saveRenamedFolder: folder => this.setInfrasFolder(folder),
+      getPins: () => this.settings.infrasPins,
+      savePins: async paths => {
+        this.settings.infrasPins = paths;
+        await this.settingsWriter.save({ infrasPins: paths });
+      }
+    });
+    this.refreshInfras = infras.refresh;
     registerDevsLinkCreation(this, () => this.settings.devTemplatePath);
     const openMindsetsDashboard = registerMindsetsView(this, () => this.settings.mindsetsManagedFolders);
     const getTimelineColors = () => ({
@@ -190,6 +228,17 @@ export default class ObsidianEvePlugin extends Plugin {
       callback: () => void new Organizer(this.app, this.settings).organizeFiles()
     });
     addDashboardRibbonIcon(this, "folder-cog", "Organize vault files", () => void new Organizer(this.app, this.settings).organizeFiles());
+    addDashboardRibbonIcon(this, "languages", "Convert full-width characters to ASCII", () => this.convertFullWidthCharacters());
+    this.addCommand({
+      id: "convert-full-width-characters",
+      name: "Convert full-width characters to ASCII",
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view) return false;
+        if (!checking) this.convertFullWidthCharacters();
+        return true;
+      }
+    });
     const propertyHistoryCleaner = new PropertyHistoryCleaner(this.app);
     this.addCommand({
       id: "clean-unused-property-history",
@@ -224,6 +273,8 @@ export default class ObsidianEvePlugin extends Plugin {
     gameLibrarySync.register(this);
     const getMediaFolder: MediaFolderSetting = kind => ({
       game: this.settings.psnGameFolder,
+      anime: this.settings.animeLibraryFolder,
+      movie: this.settings.movieLibraryFolder,
       book: this.settings.bookLibraryFolder
     })[kind];
     const scheduleArtworkSpeed: ScheduleArtworkSpeedSetting = {
@@ -244,16 +295,22 @@ export default class ObsidianEvePlugin extends Plugin {
     };
     const openBooks = registerMediaNotesDashboard(this, "book", mediaNoteActions);
     const openGames = registerMediaNotesDashboard(this, "game", mediaNoteActions);
+    const openAnime = registerMediaNotesDashboard(this, "anime", mediaNoteActions);
+    const openMovies = registerMediaNotesDashboard(this, "movie", mediaNoteActions);
     let openMediaLibrary: () => Promise<void> = async () => {};
     const dashboardOpeners = registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder, getTimelineColors, getMediaFolder, {
       mediaLibrary: () => openMediaLibrary(),
       devs: openDevsDashboard,
       mindsets: openMindsetsDashboard,
+      infras: infras.open,
       books: openBooks,
+      anime: openAnime,
+      movies: openMovies,
+      podcasts: openPodcasts,
       games: openGames
     }, () => this.settings.dashboardShortcuts, scheduleArtworkSpeed);
     this.refreshDashboard = dashboardOpeners.refresh;
-    registerScheduleView(this, { game: () => openGames(true), book: () => openBooks(true) }, dashboardOpeners.openScheduler);
+    registerScheduleView(this, { game: () => openGames(true), book: () => openBooks(true), anime: () => openAnime(true), movie: () => openMovies(true) }, dashboardOpeners.openScheduler);
     openMediaLibrary = registerGameLibraryView(this, {
       getFolder: getMediaFolder,
       getCoverField: () => this.settings.coverField,
@@ -275,37 +332,48 @@ export default class ObsidianEvePlugin extends Plugin {
     this.addSettingTab(new ObsidianEveSettingTab(this.app, this));
   }
 
+  private convertFullWidthCharacters(): void {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view) {
+      new Notice("Open a Markdown note to convert full-width characters.");
+      return;
+    }
+
+    const { editor } = view;
+    const selectedText = editor.getSelection();
+    const source = selectedText || editor.getValue();
+    const converted = normalizeFullWidthCharacters(source, this.settings.textNormalizationRules);
+
+    if (converted === source) {
+      new Notice("No full-width characters found.");
+      return;
+    }
+
+    if (selectedText) {
+      editor.replaceSelection(converted);
+      new Notice("Converted full-width characters in the selection.");
+    } else {
+      editor.setValue(converted);
+      new Notice("Converted full-width characters in the note.");
+    }
+  }
+
   async loadSettings(): Promise<void> {
     const saved = await this.loadData() as Partial<ObsidianEveSettings> | null;
     const legacy = saved ? null : await this.loadLegacyOrganizerSettings();
     const organizerDefaults = await this.loadOrganizerRuleDefaults();
+    const textNormalizationRules = await this.loadTextNormalizationRules();
     const activityLegacy = await this.loadLegacyActivitySettings();
     const metadataLegacy = await this.loadLegacyMetadataSettings();
     const source = { ...(legacy ?? {}), ...(saved ?? {}) };
     const settingsSource = { ...source } as Record<string, unknown>;
     delete settingsSource.devsShowAliases;
-    const hasRemovedTextNormalizationSettings = Object.prototype.hasOwnProperty.call(settingsSource, "textNormalizationRules");
-    const hasRemovedMediaSettings = ["tmdbApiKey", "animeLibraryFolder", "movieLibraryFolder"]
-      .some(key => Object.prototype.hasOwnProperty.call(settingsSource, key));
-    const dashboardShortcuts = normalizeDashboardShortcuts(source.dashboardShortcuts);
-    const hasRemovedDashboardShortcuts = Array.isArray(source.dashboardShortcuts)
-      && dashboardShortcuts.length !== source.dashboardShortcuts.length;
-    const dashboardAliases = Object.fromEntries(Object.entries(source.dashboardAliases ?? {})
-      .filter(([key, value]) => key.startsWith("manager-")
-        && !["manager-anime-notes", "manager-movie-notes", "manager-podcasts", "manager-infras"].includes(key)
-        && typeof value === "boolean"));
-    const hasRemovedDashboardAliases = Object.keys(source.dashboardAliases ?? {}).some(key =>
-      ["manager-anime-notes", "manager-movie-notes", "manager-podcasts", "manager-infras"].includes(key));
-    const hasRemovedDashboardSettings = ["podcastsFolder", "infrasFolder", "infrasPins"]
-      .some(key => Object.prototype.hasOwnProperty.call(settingsSource, key));
-    for (const key of ["tmdbApiKey", "animeLibraryFolder", "movieLibraryFolder"]) delete settingsSource[key];
-    for (const key of ["podcastsFolder", "infrasFolder", "infrasPins"]) delete settingsSource[key];
-    delete settingsSource.textNormalizationRules;
     const legacyRollSeconds = settingsSource.scheduleArtworkRollSeconds;
     delete settingsSource.scheduleArtworkRollSeconds;
     const activity = normalizeActivitySettings(source.activities ? source : activityLegacy);
     const hasMetadataSettings = Object.prototype.hasOwnProperty.call(source, "twitchClientId")
-      || Object.prototype.hasOwnProperty.call(source, "twitchClientSecret");
+      || Object.prototype.hasOwnProperty.call(source, "twitchClientSecret")
+      || Object.prototype.hasOwnProperty.call(source, "tmdbApiKey");
     const metadata = normalizeMetadataSettings(hasMetadataSettings ? source : metadataLegacy);
     const configuredQuestionTarget = typeof source.questionNoteTargetFolder === "string"
       ? source.questionNoteTargetFolder
@@ -317,19 +385,27 @@ export default class ObsidianEvePlugin extends Plugin {
       ...DEFAULT_SETTINGS,
       ...organizerDefaults,
       ...settingsSource,
+      textNormalizationRules,
       folderMappings: this.normalizeFolderMappings(source.folderMappings),
       embeddedImageFolderMappings: organizerDefaults.embeddedImageFolderMappings,
       timelineFolder: normalizeTimelineFolder(source.timelineFolder),
       timelineFolderColors: normalizeFolderColorRules(source.timelineFolderColors),
       timelineColorsFolder: typeof source.timelineColorsFolder === "string" ? normalizeColorFolder(source.timelineColorsFolder) : "",
-      dashboardShortcuts,
-      dashboardAliases,
+      dashboardShortcuts: normalizeDashboardShortcuts(source.dashboardShortcuts),
+      dashboardAliases: Object.fromEntries(Object.entries(source.dashboardAliases ?? {})
+        .filter(([key, value]) => key.startsWith("manager-") && typeof value === "boolean")),
 
       // Migrate the old seconds-per-roll setting: 30s was the default, so
       // it becomes 1.0x and other values scale from there.
       scheduleArtworkRollSpeed: normalizeScheduleArtworkRollSpeed(
         source.scheduleArtworkRollSpeed
           ?? (typeof legacyRollSeconds === "number" && legacyRollSeconds > 0 ? 30 / legacyRollSeconds : undefined)),
+      infrasPins: Array.isArray(source.infrasPins)
+        ? [...new Set(source.infrasPins.filter((path): path is string => typeof path === "string" && !!path.trim()))] : [],
+      infrasFolder: typeof source.infrasFolder === "string" && source.infrasFolder.trim()
+        ? normalizePath(source.infrasFolder.trim()) : DEFAULT_INFRAS_FOLDER,
+      podcastsFolder: typeof source.podcastsFolder === "string" && source.podcastsFolder.trim()
+        ? normalizePath(source.podcastsFolder.trim()) : DEFAULT_PODCASTS_FOLDER,
       devTemplatePath: typeof source.devTemplatePath === "string" ? source.devTemplatePath.trim() : "",
       mindsetsManagedFolders: Array.isArray(source.mindsetsManagedFolders)
         ? source.mindsetsManagedFolders.filter((folder): folder is string => typeof folder === "string")
@@ -360,10 +436,10 @@ export default class ObsidianEvePlugin extends Plugin {
     }
     const needsActivityMigration = !Array.isArray(saved?.activities) && activityLegacy !== null;
     const needsActivityRemoval = Array.isArray(source.activities)
-      && source.activities.some((activity) => ["📚", "🎮", "📺", "🎬", "💻"].includes(activity?.property));
+      && source.activities.some((activity) => activity?.property === "📚" || activity?.property === "🎮" || activity?.property === "📺" || activity?.property === "💻");
     const needsMetadataMigration = !hasMetadataSettings && metadataLegacy !== null;
     const needsDevsAliasSettingRemoval = "devsShowAliases" in source;
-    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsQuestionTargetMigration || needsDevsAliasSettingRemoval || hasRemovedMediaSettings || hasRemovedDashboardShortcuts || hasRemovedDashboardAliases || hasRemovedDashboardSettings || hasRemovedTextNormalizationSettings) await this.saveSettings();
+    if ((!saved && legacy) || needsActivityMigration || needsActivityRemoval || needsMetadataMigration || needsQuestionTargetMigration || needsDevsAliasSettingRemoval) await this.saveSettings();
   }
 
   private async loadLegacyOrganizerSettings(): Promise<Partial<ObsidianEveSettings> | null> {
@@ -402,6 +478,32 @@ export default class ObsidianEvePlugin extends Plugin {
       };
     } catch {
       return fallback;
+    }
+  }
+
+  private async loadTextNormalizationRules(): Promise<TextNormalizationRule[]> {
+    if (!this.manifest.dir) return [...DEFAULT_TEXT_NORMALIZATION_RULES];
+    try {
+      const path = normalizePath(`${this.manifest.dir}/${TEXT_NORMALIZATION_RULES_CONFIG_PATH}`);
+      const parsed = JSON.parse(await this.app.vault.adapter.read(path)) as { textNormalizationRules?: unknown };
+      return normalizeTextNormalizationRules(parsed.textNormalizationRules);
+    } catch {
+      return [...DEFAULT_TEXT_NORMALIZATION_RULES];
+    }
+  }
+
+  async saveTextNormalizationRules(): Promise<void> {
+    const rules = normalizeTextNormalizationRules(this.settings.textNormalizationRules);
+    if (!this.manifest.dir) {
+      await this.saveSettings();
+      return;
+    }
+    const path = normalizePath(`${this.manifest.dir}/${TEXT_NORMALIZATION_RULES_CONFIG_PATH}`);
+    try {
+      await this.app.vault.adapter.write(path, `${JSON.stringify({ textNormalizationRules: rules }, null, 2)}\n`);
+    } catch (error) {
+      console.error("Obsidian Manager could not save text normalization rules:", error);
+      new Notice("Could not save text normalization rules.");
     }
   }
 
@@ -489,7 +591,7 @@ export default class ObsidianEvePlugin extends Plugin {
   private openContextualProgress(): void {
     const file = this.app.workspace.getActiveFile();
     if (!(file instanceof TFile)) {
-      new Notice("Open a daily note, game note, or book note first.");
+      new Notice("Open a daily note or media note first.");
       return;
     }
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
@@ -497,7 +599,7 @@ export default class ObsidianEvePlugin extends Plugin {
       this.openActivityModal(file);
       return;
     }
-    if (!this.progressTracker.openActiveNote()) new Notice("This note does not support game or book progress tracking.");
+    if (!this.progressTracker.openActiveNote()) new Notice("This note does not support media progress tracking or status reset.");
   }
 
   private openActivityModal(file: TFile): void {
@@ -521,7 +623,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
     this.renderSettingsSearch(main);
 
     const folders = this.renderSection(main, "Vault folders");
-    navigation.addPage(folders, "Vault folders", "Manage Library, Timeline, Mindsets, and Organizer folder settings.",
+    navigation.addPage(folders, "Vault folders", "Manage Library, Timeline, Mindsets, Infras, and Organizer folder settings.",
       page => {
         const folderNavigation = new RuleSettingsNavigation(page);
         this.renderVaultFolderSettings(folderNavigation.mainEl, folderNavigation);
@@ -562,6 +664,10 @@ class ObsidianEveSettingTab extends PluginSettingTab {
 
     const organizer = this.renderSection(main, "Organizer");
     this.renderOrganizerSettings(organizer);
+
+    const normalization = this.renderSection(main, "Text normalization");
+    navigation.addPage(normalization, "Conversion rules", "Manage the character replacement list.",
+      page => this.renderTextNormalizationSettings(page));
 
     const metadata = this.renderSection(main, "Metadata filling");
     this.renderMetadataSettings(metadata, navigation);
@@ -639,8 +745,19 @@ class ObsidianEveSettingTab extends PluginSettingTab {
         this.plugin.settings.devTemplatePath = value;
         await this.plugin.saveSettings();
       }, () => findDevTemplate(this.app, "")));
+    new Setting(containerEl).setName("Podcasts folder")
+      .setDesc("Root folder for the Podcasts dashboard.")
+      .addText(text => addVaultFolderSetting(this.app, text, this.plugin.settings.podcastsFolder, DEFAULT_PODCASTS_FOLDER, async value => {
+        this.plugin.settings.podcastsFolder = value.trim() ? normalizePath(value.trim()) : DEFAULT_PODCASTS_FOLDER;
+        await this.plugin.saveSettings();
+      }));
     containerEl.createEl("h3", { text: "Timeline" });
     this.renderDailyDashboardSettings(containerEl, navigation);
+    containerEl.createEl("h3", { text: "Infras" });
+    new Setting(containerEl).setName("Infras folder")
+      .setDesc("Root folder shown in the Infras dashboard. Manager follows renames and moves in Obsidian.")
+      .addText(text => addVaultFolderSetting(this.app, text, this.plugin.settings.infrasFolder, DEFAULT_INFRAS_FOLDER,
+        value => this.plugin.setInfrasFolder(value)));
     containerEl.createEl("h3", { text: "Mindsets" });
     const root = this.app.vault.getAbstractFileByPath("🍵 Mindsets");
     if (root instanceof TFolder) {
@@ -705,6 +822,29 @@ class ObsidianEveSettingTab extends PluginSettingTab {
       .setDesc("Only image files stored directly in the vault root are organized. Images already inside folders are skipped.");
 
 
+  }
+
+  private renderTextNormalizationSettings(containerEl: HTMLElement): void {
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Rules are saved in config/text-normalization-rules.json. The Japanese long-vowel mark (ー) is preserved inside Japanese words."
+    });
+    renderRuleSettingsList(containerEl, this.plugin.settings.textNormalizationRules, {
+      empty: "No conversion rules added.",
+      create: () => ({ from: "", to: "" }),
+      save: () => this.plugin.saveTextNormalizationRules(),
+      render: (setting, rule, index) => setting
+        .setName(`Rule ${index + 1}`)
+        .setDesc("Replace the first character with the value on the right.")
+        .addText((text) => text.setPlaceholder("From").setValue(rule.from).onChange(async (value) => {
+          rule.from = Array.from(value)[0] ?? "";
+          await this.plugin.saveTextNormalizationRules();
+        }))
+        .addText((text) => text.setPlaceholder("To").setValue(rule.to).onChange(async (value) => {
+          rule.to = value;
+          await this.plugin.saveTextNormalizationRules();
+        }))
+    });
   }
 
   private renderDailyDashboardSettings(containerEl: HTMLElement, navigation: RuleSettingsNavigation): void {
@@ -778,7 +918,7 @@ class ObsidianEveSettingTab extends PluginSettingTab {
   }
 
   private renderMetadataSettings(containerEl: HTMLElement, navigation: RuleSettingsNavigation): void {
-    navigation.addPage(containerEl, "Catalog credentials", "Configure IGDB access.",
+    navigation.addPage(containerEl, "Catalog credentials", "Configure IGDB and TMDB access.",
       page => this.renderCatalogCredentialSettings(page));
     containerEl.createEl("h3", { text: "Result preferences" });
     new Setting(containerEl)
@@ -819,5 +959,19 @@ class ObsidianEveSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
+    new Setting(containerEl)
+      .setName("TMDB API key")
+      .setDesc("Required for movie metadata. Enter a TMDB v3 API key.")
+      .addText(text => {
+        text.inputEl.type = "password";
+        text.setValue(this.plugin.settings.tmdbApiKey).onChange(async value => {
+          this.plugin.settings.tmdbApiKey = value.trim();
+          await this.plugin.saveSettings();
+        });
+      });
+    containerEl.createEl("p", {
+      cls: "setting-item-description obsidian-eve-settings-attribution",
+      text: "This product uses the TMDB API but is not endorsed or certified by TMDB."
+    });
   }
 }

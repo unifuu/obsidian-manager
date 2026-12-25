@@ -13,7 +13,7 @@ import type { MediaKind } from "../media-library/matching";
 
 const VIEW_TYPE = "manager-schedule";
 const ICON = "calendar-range";
-const LANE_BY_KIND: Record<MediaKind, ScheduleLane> = { game: "games", book: "books" };
+const LANE_BY_KIND: Record<MediaKind, ScheduleLane> = { game: "games", book: "books", anime: "anime", movie: "movies" };
 const WEEK_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const DAY_WIDTH = 32;
 const WEEK_WIDTH = DAYS_PER_WEEK * DAY_WIDTH;
