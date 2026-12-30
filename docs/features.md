@@ -63,6 +63,8 @@ Use the cloud icon in the ribbon or run **Open Infras**. Enable its Dashboard sh
 
 Open **Books** or **Games** from the main Dashboard header, the ribbon, or the Command Palette. Each opens in its own workspace tab and uses the same game and book folders as Library. Set those folders under **Settings → Manager → Vault folders**.
 
+Open **Characters** from the main Dashboard header, the ribbon, or the Command Palette to browse Markdown notes in the folder configured under **Settings → Manager → Vault folders → Character notes folder**. It does not require a particular `type`. The dashboard shows the `name` (or note filename), cover, aliases without parentheses, series, ratings (including numeric values), tags, and linked characters. Aliases appear beside the name; rating, series, tags, and linked-character chips share one row beneath it, with the heart rating chip before the series chips. Linked characters use blue chips. Search across these fields, filter by series, and sort alphabetically, by recently modified notes, or by rating (highest first).
+
 Open **Anime**, **Movies**, or **Podcasts** from the ribbon or Command Palette. Devs and Podcasts recover stale dashboard tabs during workspace restoration or when opened from the ribbon or Command Palette. To add shortcuts to the Dashboard header, enable them under **Settings → Manager → Dashboard → Dashboard icons**.
 
 - **Anime** and **Movies** use the Games dashboard layout with cover thumbnails, aliases, creator chips, origins, status filters, and a Schedule panel. Both dashboards filter by series and origin. Anime shows episode progress. Movies offers **Mark watched** and **Reset status**. Both dashboards can fill metadata and edit plan dates.
@@ -149,6 +151,7 @@ Use **Open Dashboard** or the dashboard ribbon icon to open the focused daily vi
 - Today’s **Log** heading shows the latest Timeline activity and a live elapsed-time counter in parentheses. Linked notes remain clickable, show their configured folder emoji, and use their Timeline color. The indicator updates when the Timeline changes and uses the same elapsed-time format as the macOS reminder.
 - Use **Settings → Manager → Dashboard → Dashboard icons**, to choose and reorder header shortcuts. Use the up and down arrows to move enabled icons, then select **Save**. Infras is hidden there by default and remains available from the ribbon and Command Palette.
 - Choose **Focus review** in Today’s Timeline or the Timeline tab to rank activities by time across a day, week, month, or year. Weeks start Monday. Review puts logged time, activity count, and days with tracked time above the ranking and any chart. Week and Month show daily bars, and Year shows monthly bars. Select a bar for its breakdown. The ranking includes each activity’s time and share of the period. The chart uses Timeline colors, with a neutral color for uncolored activities. Matching activity titles are combined across days, including the visible title of a wikilink. Time runs until the next same-day log or an earlier explicit end. Today’s final open activity is marked ongoing and counted through the current time. Historical open activities without a later log contribute no time, and imported calendar events are excluded.
+- Use **Group by color** in the Timeline Summary or Focus Review to combine matching Timeline colors and sum their logged time. The switch leaves the existing note and activity rankings available when it is turned off.
 - **Create a log** in the Timeline header focuses the **Log** composer for the selected date. The composer shows at least three lines and preserves multiline entries as line breaks in one Timeline item. A log with more than one line appears in a framed block sized to its text, up to the available width, whose top edge lines up with that entry's time. Chinese, Japanese, and Korean characters in Timeline text are slightly smaller than Latin text. Log captures a quick note directly in that date's monthly timeline. Type `[[` to search vault notes by name or path, use the arrow keys to select a suggestion, and press Enter or Tab to insert the wikilink.
 - Use the history button in the Log composer to choose from frequently used saved Timeline logs. The compact picker ranks up to 100 entries by use across the Timeline archive and shows their usage count in a scrollable list. Entries use their Timeline color and configured folder emoji. Wikilinks display without brackets, while choosing one fills the composer with its original link syntax so it can be edited before saving.
 - Send entries with Command+Enter (Control+Enter on Windows/Linux) or the send icon. Use the clock icon to record an earlier activity at one time. The default is the most recent completed half-hour (for example, at 14:34 it is 14:30). Use the −/+ controls to move the selected time by 15 minutes, choose a half-hour suggestion, or enter exact minutes. Select an earlier date to add an entry to that day.
@@ -241,7 +244,7 @@ The library supports:
 - Games
 - Books
 
-The All view combines totals, completion statistics, game and book counts, and searchable cards. The category views provide status, origin, platform, creator, title, alias, and category-specific sorting and filters.
+The All view combines totals, completion statistics, game and book counts, and searchable cards. The category views provide status, origin, platform, creator, title, alias, and category-specific sorting and filters. Choose **Recent** to sort by note modification time, newest first, in Games or Books.
 
 The compact dashboard-inspired layout uses small cover cards, dense responsive grids, and lightweight category and status tabs so more media is visible at once while retaining the existing card metadata and actions.
 
@@ -258,9 +261,9 @@ On phones, the Media Library shows two cards per row. Swipe the category and sta
 - Right-click or long-press a card for progress or schedule actions.
 - Shift+F10 opens the same context menu from the keyboard.
 - The default status filter is In progress. The All view groups in-progress items by media type: Games and Books.
-- Completed items are sorted by finished date, newest first, and grouped by month in the grid.
+- Completed items default to finished date, newest first, and are grouped by month in the grid. Choose **Recent** to sort by note modification time instead.
 - Games provide Grid and Showcase views. Showcase displays completed games ordered by finished date, newest first.
-- In the Games tab, **Library statistics** ranks platforms and origins by game count and lists the most-played games.
+- In the Games tab, **Library statistics** excludes DLC from game totals, platforms, origins, and playtime rankings. The **Most played** list includes every game with tracked playtime in a scrollable list.
 - In the Games grid, choose **Group by platform** to see games under each platform listed on their note. Games with no platform appear under **Platform not set**.
 - Use **Include DLC** on the Games page to show or hide notes marked `dlc: true`.
 - In the Books grid, choose **Group by category** to group books by their `category` property. Books with several categories appear in each group. Books without a category appear under **Uncategorized**.
@@ -358,7 +361,7 @@ Unmatched games can be linked to an existing note directly in the preview, using
 
 Open **Settings → Manager** to configure the plugin. Use the search field to filter sections and settings by their labels or help text. Property rules, embedded-image rules, cover-image rules, folder colors, conversion rules, and external-service credentials each open on a separate page. Use **+** to add a rule and the top-left back arrow to return to Manager settings.
 
-Open **Vault folders** to manage the game, book, anime, and movie folders shared by Library and Scheduler, the game note template, Timeline folder colors, Mindsets folder visibility, and Organizer note and image destinations. Folder suggestions show the folders in your vault. Missing paths are flagged beside their controls. Choose a replacement folder or Markdown template from the same page, including an explicit Dev note template if Obsidian’s default is missing.
+Open **Vault folders** to manage the game, book, anime, and movie folders shared by Library and Scheduler, the character notes folder, the game note template, Timeline folder colors, Mindsets folder visibility, and Organizer note and image destinations. Folder suggestions show the folders in your vault. Missing paths are flagged beside their controls. Choose a replacement folder or Markdown template from the same page, including an explicit Dev note template if Obsidian’s default is missing.
 
 All vault-folder fields list matching folders as you type. Select a suggestion to store its vault-relative path, or type a new destination path where the feature supports creating folders.
 
@@ -370,7 +373,7 @@ Available settings include:
 - Timeline folder colors
 - IGDB credentials, available from the **Catalog credentials** subpage
 - Metadata match selection
-- Game, book, anime, and movie library folders, available from **Vault folders**
+- Game, book, anime, movie, and character folders, available from **Vault folders**
 - PlayStation authentication and Steam API credentials, available from the **Game platform credentials** subpage
 - Daily activity properties and step size
 

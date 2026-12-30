@@ -1,14 +1,14 @@
 import { addDashboardRibbonIcon, disableDashboardTooltips } from "../shared/dashboard-tooltips";
 import { addIcon, ItemView, Menu, Notice, Plugin, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { localDate, MediaKind } from "./matching";
-import { bookCategoryGroups, completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
+import { bookCategoryGroups, completionMonthGroups, defaultLibrarySort, filterLibrary, formatHours, LibraryItem, LibrarySort, LibraryStatus, libraryStatisticsItems, librarySummary, mediaBreakdown, MEDIA_ORDER, markMovieWatched, originCounts, platformGroups, progressPercent, STATUS_LABELS, toLibraryMedia } from "./library-model";
 
 import { renderShowcase } from "./showcase-view";
 import { coverUrl, CATEGORIES, mediaFolderPaths, MediaFolderSetting, mediaNotes } from "./library-notes";
 import { ScheduleDatesModal } from "../schedule/schedule-dates-modal";
 
 const VIEW_TYPE = "manager-game-library";
-const GAME_SORT_OPTIONS: [LibrarySort, string][] = [["title", "Title (A–Z)"], ["last-played", "Last played"], ["playtime", "Playtime"], ["released", "Release date"], ["rating", "Rating"], ["progress", "Chapter progress"]];
+const GAME_SORT_OPTIONS: [LibrarySort, string][] = [["title", "Title (A–Z)"], ["recent", "Recent"], ["last-played", "Last played"], ["playtime", "Playtime"], ["released", "Release date"], ["rating", "Rating"], ["progress", "Chapter progress"]];
 
 type LibraryTab = MediaKind | "all";
 const TAB_ORDER: LibraryTab[] = ["all", ...MEDIA_ORDER];
@@ -144,7 +144,7 @@ class GameLibraryView extends ItemView {
     this.covers.clear();
     this.missingFolders.clear();
     for (const { kind, file, properties } of mediaNotes(this.app, this.actions.getFolder, this.visibleKinds, this.missingFolders)) {
-      this.entries.push(toLibraryMedia(kind, file.path, file.basename, properties));
+      this.entries.push(toLibraryMedia(kind, file.path, file.basename, properties, file.stat.mtime));
       const cover = coverUrl(this.app, file, properties[this.actions.getCoverField()]);
       if (cover) this.covers.set(file.path, cover);
     }
@@ -163,14 +163,15 @@ class GameLibraryView extends ItemView {
 
   private renderSummary(): void {
     this.summaryEl.empty();
-    const summary = librarySummary(this.entries);
+    const statisticsItems = libraryStatisticsItems(this.entries, this.kind);
+    const summary = librarySummary(statisticsItems);
     const grid = this.summaryEl.createDiv({ cls: "manager-library-metrics" });
     const isGame = this.kind === "game";
-    const trackedProgress = this.entries.filter((entry) => progressPercent(entry) !== undefined).length;
-    const rated = this.entries.filter((entry) => entry.ratingValue !== undefined);
+    const trackedProgress = statisticsItems.filter((entry) => progressPercent(entry) !== undefined).length;
+    const rated = statisticsItems.filter((entry) => entry.ratingValue !== undefined);
     const metrics = this.kind === "all" ? [
       ["Total media", String(summary.total), `${summary.counts["not-started"]} not started`],
-      ["In progress", String(summary.counts.playing), "Playing, reading, or watching"],
+      ["In progress", String(summary.counts.playing), "Playing or reading"],
       ["Completed", `${summary.completion}%`, `${summary.counts.completed} completed`],
       ["On hold", String(summary.counts["on-hold"]), "All media types"]
     ] : [
@@ -224,14 +225,26 @@ class GameLibraryView extends ItemView {
       if (!counts.length) section.createEl("p", { text: emptyMessage, cls: "manager-library-muted" });
     };
     if (isGame) renderCounts("Games by platform", summary.platforms, "No platform data.");
-    renderCounts(`${this.category.label} by origin`, originCounts(this.entries), "No origin data.");
-    const most = breakdown.createDiv(); most.createEl("h4", { text: isGame ? "Most played" : "Highest rated" });
-    const ranked = filterLibrary(this.entries, { query: "", status: "all", platform: "", sort: isGame ? "playtime" : "rating" }).filter((game) => isGame ? game.playtime !== undefined : game.ratingValue !== undefined).slice(0, 5);
+    renderCounts(`${this.category.label} by origin`, originCounts(statisticsItems), "No origin data.");
+    const most = breakdown.createDiv();
+    const ranked = filterLibrary(statisticsItems, { query: "", status: "all", platform: "", sort: isGame ? "playtime" : "rating" }).filter((game) => isGame ? game.playtime !== undefined : game.ratingValue !== undefined);
+    most.createEl("h4", { text: `${isGame ? "Most played" : "Highest rated"} (${ranked.length})` });
+    const rankedList = most.createDiv({ cls: "manager-library-stat-list", attr: { role: "list", tabindex: "0", "aria-label": isGame ? "Most played games" : "Highest rated media" } });
     for (const game of ranked) {
-      const row = most.createDiv({ cls: "manager-library-stat-row" });
-      row.createSpan({ text: game.title }); row.createSpan({ text: isGame ? formatHours(game.playtime!) : game.rating ?? "" });
+      const row = rankedList.createDiv({ cls: "manager-library-stat-row", attr: { role: "listitem" } });
+      if (isGame) {
+        const link = row.createEl("a", { text: game.title, cls: "manager-library-stat-link", attr: { href: "#", title: `Open ${game.title}` } });
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void this.openNote(game.path);
+        });
+      } else {
+        row.createSpan({ text: game.title });
+      }
+      row.createSpan({ text: isGame ? formatHours(game.playtime!) : game.rating ?? "" });
     }
-    if (!ranked.length) most.createEl("p", { text: isGame ? "No tracked playtime yet." : "No ratings yet.", cls: "manager-library-muted" });
+    if (!ranked.length) rankedList.createEl("p", { text: isGame ? "No tracked playtime yet." : "No ratings yet.", cls: "manager-library-muted" });
   }
 
   private filterValues(entry: LibraryItem): string[] { return this.kind === "game" ? entry.platforms : entry.origins; }
@@ -304,14 +317,13 @@ class GameLibraryView extends ItemView {
       }
     }
     const sort = options.createEl("select", { attr: { "aria-label": `Sort ${this.category.label.toLowerCase()}` } });
-    const sorts: [LibrarySort, string][] = this.filter.status === "completed" ? [["finished", "Date finished (newest first)"]] : this.kind === "game" ? GAME_SORT_OPTIONS : [
+    const sorts: [LibrarySort, string][] = this.filter.status === "completed" ? [["finished", "Date finished (newest first)"], ["recent", "Recent"]] : this.kind === "game" ? GAME_SORT_OPTIONS : [
       ...(this.kind === "all" ? [["type", "Media type"]] as [LibrarySort, string][] : []),
-      ["title", "Title (A–Z)"], ["released", "Release date"], ["rating", "Rating"], ["finished", "Date finished"],
-      ...(this.kind === "movie" ? [] : [["progress", this.kind === "all" ? "Progress" : this.kind === "anime" ? "Episode progress" : "Chapter progress"]] as [LibrarySort, string][])
+      ["title", "Title (A–Z)"], ["recent", "Recent"], ["released", "Release date"], ["rating", "Rating"], ["finished", "Date finished"],
+      ...(this.kind === "movie" ? [] : [["progress", this.kind === "all" ? "Progress" : this.kind === "anime" ? "Episode progress" : "Chapter progress"] as [LibrarySort, string]])
     ];
     for (const [value, text] of sorts) sort.createEl("option", { text, value });
     sort.value = this.filter.sort;
-    sort.disabled = this.filter.status === "completed";
     sort.addEventListener("change", () => { this.filter.sort = sort.value as LibrarySort; this.renderCards(); });
     const kind = this.kind;
     if (kind === "book" || (kind === "game" && !this.showcase)) {
@@ -352,7 +364,7 @@ class GameLibraryView extends ItemView {
       for (const group of platformGroups(games, this.filter.platform)) this.renderGroup(group.platform ?? "Platform not set", group.items);
     } else if (this.kind === "book" && this.groupCards.book) {
       for (const group of bookCategoryGroups(games)) this.renderGroup(group.category ?? "Uncategorized", group.items);
-    } else if (this.filter.status === "completed") {
+    } else if (this.filter.status === "completed" && this.filter.sort === "finished") {
       for (const group of completionMonthGroups(games)) {
         this.renderGroup(group.month ?? "Unknown finish month", group.items);
       }
@@ -411,8 +423,8 @@ class GameLibraryView extends ItemView {
     if (game.kind === "game" && game.lastPlayed) body.createDiv({ text: `Last played ${game.lastPlayed}`, cls: "manager-library-muted" });
     if (game.finished && game.status === "completed") body.createDiv({ text: `Finished ${game.finished}`, cls: "manager-library-muted" });
     const progress = progressPercent(game);
-    const unit = game.kind === "anime" ? "Episodes" : "Chapters";
     if (progress !== undefined) {
+      const unit = game.kind === "anime" ? "Episodes" : "Chapters";
       body.createDiv({ text: `${unit} ${game.progress}/${game.kind === "anime" ? game.episodes : game.chapters} (${progress}%)`, cls: "manager-library-muted" });
       body.createEl("progress", { cls: "manager-library-bar", attr: { value: String(progress), max: "100", "aria-label": `${game.title} ${unit.toLowerCase()} progress` } });
     }

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-manager",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "A personal Obsidian vault manager with hover previews and file organization.",
   "main": "main.js",
   "scripts": {
@@ -15,7 +15,8 @@
     "test:book-origin": "esbuild tests/book-origin.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-book-origin-test.cjs && node /tmp/obsidian-manager-book-origin-test.cjs",
     "test:game-library-sync": "esbuild tests/game-library-sync.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-library-sync-test.cjs && node /tmp/obsidian-manager-game-library-sync-test.cjs",
     "test:game-library-view": "esbuild tests/game-library-view.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-game-library-view-test.cjs && node /tmp/obsidian-manager-game-library-view-test.cjs",
-    "test:schedule-artwork": "esbuild tests/schedule-artwork.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-schedule-artwork-test.cjs && node /tmp/obsidian-manager-schedule-artwork-test.cjs"
+    "test:schedule-artwork": "esbuild tests/schedule-artwork.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-schedule-artwork-test.cjs && node /tmp/obsidian-manager-schedule-artwork-test.cjs",
+    "test:character-rating": "esbuild tests/character-rating.test.ts --bundle --platform=node --format=cjs --outfile=/tmp/obsidian-manager-character-rating-test.cjs && node /tmp/obsidian-manager-character-rating-test.cjs"
   },
   "author": "unifuu",
   "license": "MIT",

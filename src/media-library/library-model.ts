@@ -4,7 +4,7 @@ import { isMediaNote, type Frontmatter, type MediaKind } from "./matching";
 export const MEDIA_ORDER: readonly MediaKind[] = ["game", "book", "anime", "movie"];
 
 export type LibraryStatus = "playing" | "completed" | "on-hold" | "not-started";
-export type LibrarySort = "type" | "title" | "last-played" | "playtime" | "released" | "rating" | "progress" | "finished";
+export type LibrarySort = "type" | "title" | "recent" | "last-played" | "playtime" | "released" | "rating" | "progress" | "finished";
 export interface LibraryItem {
   kind: MediaKind;
   path: string;
@@ -16,6 +16,7 @@ export interface LibraryItem {
   originFlags: { emoji: string; label: string }[];
   creators: string[];
   status: LibraryStatus;
+  modifiedAt?: number;
   isDlc?: boolean;
   version?: string;
   playtime?: number;
@@ -144,7 +145,7 @@ export function toLibraryGame(path: string, basename: string, properties: Frontm
   return toLibraryMedia("game", path, basename, properties);
 }
 
-export function toLibraryMedia(kind: MediaKind, path: string, basename: string, properties: Frontmatter): LibraryItem {
+export function toLibraryMedia(kind: MediaKind, path: string, basename: string, properties: Frontmatter, modifiedAt?: number): LibraryItem {
   const chapters = numeric(properties.chapters);
   const episodes = numeric(properties.episodes);
   const progress = numeric(properties.progress);
@@ -159,6 +160,7 @@ export function toLibraryMedia(kind: MediaKind, path: string, basename: string, 
     originFlags: originFlags(properties.origin),
     creators: [...new Set(labelValues(properties[kind === "movie" ? "director" : kind === "book" ? "author" : "studio"]))],
     status: libraryStatus(properties),
+    ...(Number.isFinite(modifiedAt) ? { modifiedAt } : {}),
     ...(isDlc ? { isDlc, version: typeof version === "number" && Number.isFinite(version) ? String(version) : labelValues(version)[0] } : {}),
     playtime: combinedPlaytime(properties, kind), lastPlayed: latestPlayDate(properties, kind),
     released: dateValue(properties.released), finished: dateValue(properties.finished), synced: (kind === "game" ? dateValue(properties.psn_synced) : undefined) ?? dateValue(properties.synced),
@@ -202,6 +204,7 @@ export function filterLibrary(games: LibraryItem[], options: { query: string; st
       let result = 0;
       switch (options.sort) {
         case "type": result = MEDIA_ORDER.indexOf(a.kind) - MEDIA_ORDER.indexOf(b.kind); break;
+        case "recent": result = compareOptionalNumber(a.modifiedAt, b.modifiedAt); break;
         case "playtime": result = compareOptionalNumber(a.playtime, b.playtime); break;
         case "last-played": result = compareOptionalDate(a.lastPlayed, b.lastPlayed); break;
         case "finished": result = compareOptionalDate(a.finished, b.finished); break;
@@ -268,6 +271,10 @@ export function librarySummary(games: LibraryItem[]) {
   }
   return { total: games.length, counts, hours, tracked, completion: games.length ? Math.round(counts.completed / games.length * 100) : 0,
     platforms: [...platforms.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) };
+}
+
+export function libraryStatisticsItems(items: LibraryItem[], kind: MediaKind | "all"): LibraryItem[] {
+  return kind === "game" ? items.filter((item) => !item.isDlc) : items;
 }
 
 export function mediaBreakdown(items: LibraryItem[]) {

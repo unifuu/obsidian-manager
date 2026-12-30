@@ -91,3 +91,36 @@ export function rankFocusActivities(entries: readonly NoteActivity[], start: Dat
   const ranking = [...totals.values()].sort((a, b) => b.milliseconds - a.milliseconds || a.label.localeCompare(b.label));
   return { ranking, intervals, ongoing, total: ranking.reduce((sum, item) => sum + item.milliseconds, 0) };
 }
+
+export interface FocusColorGroup {
+  key: string;
+  label: string;
+  milliseconds: number;
+  count: number;
+  color: string;
+}
+
+export function groupFocusByColor(
+  ranking: readonly { key: string; label: string; milliseconds: number }[],
+  intervals: readonly FocusInterval[],
+  resolveColor: (key: string) => string
+): { ranking: FocusColorGroup[]; intervals: FocusInterval[] } {
+  const groups = new Map<string, FocusColorGroup>();
+  const intervalKeys = new Map<string, string>();
+  for (const item of ranking) {
+    const color = resolveColor(item.key);
+    const key = `color:${color}`;
+    intervalKeys.set(item.key, key);
+    const group = groups.get(key) ?? { key, label: "", milliseconds: 0, count: 0, color };
+    group.label = group.label ? `${group.label}, ${item.label}` : item.label;
+    group.milliseconds += item.milliseconds;
+    group.count++;
+    groups.set(key, group);
+  }
+  const groupedRanking = [...groups.values()].sort((a, b) => b.milliseconds - a.milliseconds || a.label.localeCompare(b.label));
+  const groupedIntervals = intervals.map(interval => ({
+    ...interval,
+    key: intervalKeys.get(interval.key) ?? `color:${resolveColor(interval.key)}`
+  }));
+  return { ranking: groupedRanking, intervals: groupedIntervals };
+}

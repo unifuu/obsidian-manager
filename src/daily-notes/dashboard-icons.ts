@@ -5,6 +5,7 @@ export const DASHBOARD_SHORTCUTS = [
   { id: "dailyNote", label: "Open daily note", icon: "calendar-check" },
   { id: "mediaLibrary", label: "Open Library", icon: "library" },
   { id: "games", label: "Open Games", icon: "gamepad-2" },
+  { id: "characters", label: "Open Characters", icon: "manager-character-bow" },
   { id: "devs", label: "Open Devs", icon: "code-2" },
   { id: "books", label: "Open Books", icon: "book-open" },
   { id: "mindsets", label: "Open Mindsets", icon: "heart" },

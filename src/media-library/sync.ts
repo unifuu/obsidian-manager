@@ -15,6 +15,7 @@ export interface GameLibrarySettings {
   movieLibraryFolder: string;
   animeLibraryFolder: string;
   bookLibraryFolder: string;
+  characterLibraryFolder: string;
   psnNpssoSecretId: string;
   psnClientSecretId: string;
   steamId: string;
@@ -28,6 +29,7 @@ export const DEFAULT_GAME_LIBRARY_SETTINGS: GameLibrarySettings = {
   movieLibraryFolder: "Movies",
   animeLibraryFolder: "Animes",
   bookLibraryFolder: "Books",
+  characterLibraryFolder: "Characters",
   psnNpssoSecretId: "",
   psnClientSecretId: "",
   steamId: "",
@@ -40,7 +42,7 @@ export function normalizeGameLibrarySettings(input: Partial<GameLibrarySettings>
   const links = input.nintendoNoteLinks && typeof input.nintendoNoteLinks === "object" && !Array.isArray(input.nintendoNoteLinks)
     ? Object.fromEntries(Object.entries(input.nintendoNoteLinks).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1].trim()).map(([id, path]) => [id, path.trim()]))
     : {};
-  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", ""), nintendoNoteLinks: links };
+  return { movieLibraryFolder: read("movieLibraryFolder", "Movies"), animeLibraryFolder: read("animeLibraryFolder", "Animes"), bookLibraryFolder: read("bookLibraryFolder", "Books"), characterLibraryFolder: read("characterLibraryFolder", "Characters"), psnGameFolder: read("psnGameFolder", "Games"), gameTemplatePath: read("gameTemplatePath", ""), psnNpssoSecretId: read("psnNpssoSecretId", ""), psnClientSecretId: read("psnClientSecretId", ""), steamId: read("steamId", ""), steamApiKeySecretId: read("steamApiKeySecretId", ""), nintendoNoteLinks: links };
 }
 
 function supported(app: App): boolean {
@@ -93,7 +95,10 @@ export function renderGameLibraryCredentialSettings(container: HTMLElement, app:
 }
 
 /** Renders folder controls separately so their existing saved keys are retained while settings use subpages. */
-export function renderMediaLibraryFolderSettings(container: HTMLElement, app: App, settings: GameLibrarySettings, save: () => Promise<void>): void {
+export function renderMediaLibraryFolderSettings(
+  container: HTMLElement, app: App, settings: GameLibrarySettings, save: () => Promise<void>,
+  refreshCharacters?: () => void
+): void {
   new Setting(container).setName("Game notes folder").setDesc("The library panel and game synchronizations only consider notes inside this vault-relative folder.")
     .addText((text) => {
       const update = async (value: string) => { settings.psnGameFolder = value.trim(); await save(); };
@@ -114,6 +119,17 @@ export function renderMediaLibraryFolderSettings(container: HTMLElement, app: Ap
         addVaultFolderSuggest(app, text, value => void update(value));
       });
   }
+  new Setting(container).setName("Character notes folder")
+    .setDesc("The Characters dashboard shows Markdown notes in this vault-relative folder and its subfolders.")
+    .addText(text => {
+      const update = async (value: string) => {
+        settings.characterLibraryFolder = value.trim();
+        await save();
+        refreshCharacters?.();
+      };
+      text.setPlaceholder("Choose a vault folder").setValue(settings.characterLibraryFolder).onChange(update);
+      addVaultFolderSuggest(app, text, value => void update(value));
+    });
 }
 
 async function readProperties(app: App, file: TFile): Promise<Frontmatter> {

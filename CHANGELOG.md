@@ -2,6 +2,15 @@
 
 All notable changes to Obsidian Manager are documented in this file.
 
+## 0.1.31
+
+- Added an optional **Group by color** view to the Daily Timeline Summary and Focus Review. Matching Timeline colors are combined with their logged time totals, while the existing activity and note views remain available.
+- Added **Recent** sorting to the Games and Books library views, ordered by note modification time.
+- Excluded DLC from Games library statistics and made the full Most Played ranking scrollable.
+- Added a Characters dashboard for Markdown notes in the configured Character notes folder, with cover thumbnails, aliases, series filters, search, and note links.
+- Kept linked-character chips blue at rest and displayed numeric character ratings in heart chips.
+- Displayed character aliases without parentheses, placed rating chips before series chips, consolidated the list into two rows, and added highest-rating sorting.
+
 ## 0.1.30
 
 - Show today’s current Timeline activity and a live count-up in the Dashboard Log heading.

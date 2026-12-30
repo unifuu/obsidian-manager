@@ -1,7 +1,7 @@
 import { App, Component, Modal, setIcon } from "obsidian";
 import { localDay } from "../daily-notes/today-model";
 import { formatActivityDuration } from "./activity-duration";
-import { focusRange, rankFocusActivities, type FocusPeriod } from "./focus-review-model";
+import { focusRange, groupFocusByColor, rankFocusActivities, type FocusPeriod } from "./focus-review-model";
 import type { NoteActivity, NoteTimeline } from "./note-timeline";
 
 import { addFocusSwatch, renderFocusChart } from "./focus-review-chart";
@@ -16,6 +16,7 @@ export class FocusReviewPanel extends Component {
   private request = 0;
   private selectedBar = -1;
   private ready = false;
+  private groupByColor = false;
   private results!: HTMLElement;
   private caption!: HTMLElement;
   private next!: HTMLButtonElement;
@@ -45,6 +46,17 @@ export class FocusReviewPanel extends Component {
         void this.loadPeriod();
       };
     }
+    const groupToggle = controls.createDiv({ cls: "manager-focus-group-toggle" });
+    groupToggle.createSpan({ text: "Group by color" });
+    const groupInput = groupToggle.createEl("button", {
+      cls: "manager-group-color-switch",
+      attr: { type: "button", role: "switch", "aria-checked": "false", "aria-label": "Group by color" }
+    });
+    groupInput.onclick = () => {
+      this.groupByColor = !this.groupByColor;
+      groupInput.setAttribute("aria-checked", String(this.groupByColor));
+      this.render();
+    };
     const navigation = toolbar.createDiv({ cls: "manager-focus-navigation" });
     this.arrow(navigation, -1);
     this.caption = navigation.createEl("h3", { attr: { "aria-live": "polite" } });
@@ -150,25 +162,34 @@ export class FocusReviewPanel extends Component {
       if (color) colors.set(key, color);
     }
     const neutral = "var(--text-faint)";
+    const grouped = this.groupByColor
+      ? groupFocusByColor(ranking, intervals, key => colors.get(key) ?? neutral)
+      : undefined;
+    const chartRanking = grouped?.ranking ?? ranking.map(item => ({
+      ...item,
+      count: 1,
+      color: colors.get(item.key) ?? neutral
+    }));
+    const chartIntervals = grouped?.intervals ?? intervals;
     if (this.period !== "day") {
-      renderFocusChart(this.results, this.period, this.range.start, this.range.end, intervals,
-        ranking.map(item => ({ ...item, color: colors.get(item.key) ?? neutral })),
+      renderFocusChart(this.results, this.period, this.range.start, this.range.end, chartIntervals,
+        chartRanking.map(item => ({ key: item.key, label: item.label, color: item.color })),
         this.selectedBar, index => { this.selectedBar = index; });
       const chartScroll = this.results.querySelector(".manager-focus-chart-scroll");
       if (chartScroll) chartScroll.scrollLeft = scrollLeft;
     }
     const section = this.results.createEl("section", { cls: "manager-focus-ranking-section" });
-    section.createEl("h4", { text: "Activity ranking" });
+    section.createEl("h4", { text: this.groupByColor ? "Color ranking" : "Activity ranking" });
     const table = section.createEl("table", { cls: "manager-focus-ranking", attr: { "aria-label": "Activities ranked by time" } });
     const columns = table.createEl("thead").createEl("tr");
     for (const label of ["Rank", "Activity", "Time", "Share"]) columns.createEl("th", { text: label, attr: { scope: "col" } });
     const body = table.createEl("tbody");
     const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
-    for (const [index, { key, label, milliseconds }] of ranking.entries()) {
+    for (const [index, { key, label, milliseconds, color }] of chartRanking.entries()) {
       const row = body.createEl("tr");
       row.createEl("td", { cls: "manager-focus-rank", text: String(index + 1) });
       const name = row.createEl("th", { attr: { scope: "row" } }).createSpan({ cls: "manager-focus-activity-name" });
-      addFocusSwatch(name, colors.get(key) ?? neutral);
+      addFocusSwatch(name, color);
       name.createSpan({ text: label });
       row.createEl("td", { cls: "manager-focus-duration", text: formatActivityDuration(milliseconds) });
       row.createEl("td", { cls: "manager-focus-share", text: percent.format(milliseconds / total) });

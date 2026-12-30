@@ -45,6 +45,19 @@ export function renderDailyTimeline(
   const message = calendar ? section.createDiv({ cls: "manager-today-muted", attr: { role: "status" } }) : undefined;
   const totalsPanel = section.createEl("details", { cls: "manager-timeline-totals" });
   totalsPanel.createEl("summary", { text: "Summary" });
+  let groupTotalsByColor = false;
+  const totalsControls = totalsPanel.createDiv({ cls: "manager-timeline-totals-controls" });
+  const totalsGroupToggle = totalsControls.createDiv({ cls: "manager-timeline-group-toggle" });
+  totalsGroupToggle.createSpan({ text: "Group by color" });
+  const totalsGroupInput = totalsGroupToggle.createEl("button", {
+    cls: "manager-group-color-switch",
+    attr: { type: "button", role: "switch", "aria-checked": "false", "aria-label": "Group by color" }
+  });
+  totalsGroupInput.onclick = () => {
+    groupTotalsByColor = !groupTotalsByColor;
+    totalsGroupInput.setAttribute("aria-checked", String(groupTotalsByColor));
+    draw();
+  };
   const table = totalsPanel.createEl("table", { attr: { "aria-label": "Activity summary" } });
   const tableHeader = table.createEl("thead").createEl("tr");
   tableHeader.createEl("th", { text: "Note", attr: { scope: "col" } });
@@ -203,15 +216,42 @@ export function renderDailyTimeline(
     const totals = activityNoteTotals(durations, notesByStart);
     totalsPanel.hidden = !totals.length;
     totalsBody.empty();
+    const groupedTotals = new Map<string, { duration: number; paths: Set<string | null | undefined>; color: string }>();
     for (const [path, duration] of totals) {
+      let color = "var(--text-faint)";
+      if (path) color = timelineNoteColor(app, "", path, sourcePath, [], rules, folder) ?? color;
+      const key = groupTotalsByColor ? color : `path:${path ?? "shared"}`;
+      const group = groupedTotals.get(key) ?? { duration: 0, paths: new Set(), color };
+      group.duration += duration;
+      group.paths.add(path);
+      groupedTotals.set(key, group);
+    }
+    const displayedTotals = groupTotalsByColor
+      ? [...groupedTotals.values()].sort((a, b) => b.duration - a.duration)
+      : totals.map(([path, duration]) => ({
+        duration,
+        paths: new Set<string | null | undefined>([path]),
+        color: path ? timelineNoteColor(app, "", path, sourcePath, [], rules, folder) ?? "var(--text-faint)" : "var(--text-faint)"
+      })).sort((a, b) => b.duration - a.duration);
+    for (const { paths, duration, color } of displayedTotals) {
       const row = totalsBody.createEl("tr");
       const label = row.createEl("th", { attr: { scope: "row" } });
-      if (path) {
-        const color = timelineNoteColor(app, "", path, sourcePath, [], rules, folder);
-        if (color) row.setAttribute("style", `--manager-timeline-note-color: ${color}`);
+      row.setAttribute("style", `--manager-timeline-note-color: ${color}`);
+      const pathList = [...paths];
+      if (pathList.length === 1 && pathList[0]) {
+        const path = pathList[0];
         renderTimelineTitle(app, label, path.split("/").pop()!.replace(/\.md$/i, ""), path, sourcePath, rules);
+      } else if (pathList.length) {
+        pathList.forEach((path, index) => {
+          if (index) label.createSpan({ text: ", " });
+          if (path) {
+            renderTimelineTitle(app, label, path.split("/").pop()!.replace(/\.md$/i, ""), path, sourcePath, rules);
+          } else {
+            label.createSpan({ text: path === null ? "Unlinked activities" : "Simultaneous activities" });
+          }
+        });
       } else {
-        label.setText(path === null ? "Unlinked activities" : "Simultaneous activities");
+        label.setText("Unlinked activities");
       }
       row.createEl("td", { text: formatActivityDuration(duration) });
     }

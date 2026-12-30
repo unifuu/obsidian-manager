@@ -25,6 +25,7 @@ let nextTimeOptionsId = 0;
 type DashboardNavigation = {
   mediaLibrary: () => Promise<void>;
   devs: () => Promise<void>;
+  characters: () => Promise<void>;
   mindsets: () => Promise<void>;
   infras: () => Promise<void>;
   books: () => Promise<void>;
@@ -33,7 +34,7 @@ type DashboardNavigation = {
   movies: () => Promise<void>;
   podcasts: () => Promise<void>;
 };
-type DashboardTab = "Today" | "Scheduler" | "Stream" | "Review";
+type DashboardTab = "Today" | "Scheduler" | "Stream" | "Review" | "Monthly";
 
 class TodayView extends ItemView {
   private renderScope?: Component;
@@ -46,6 +47,7 @@ class TodayView extends ItemView {
   private streamDay?: Date;
   private dateClickTimer?: number;
   private tab: DashboardTab = "Today";
+  private monthlyMonth?: Date;
   private readonly scheduleState = createScheduleBoardState();
   constructor(
     leaf: WorkspaceLeaf, private notes: NoteTimeline, private calendar: AppleSchedule,
@@ -97,6 +99,47 @@ class TodayView extends ItemView {
     }
   }
 
+  private async renderMonthly(root: HTMLElement, scope: Component, isCurrent: () => boolean): Promise<void> {
+    const month = this.monthlyMonth ?? new Date();
+    const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+    const content = root.createDiv({ cls: "manager-review-content manager-monthly-content" });
+    const heading = content.createDiv({ cls: "manager-review-journal-heading" });
+    const shift = (amount: number) => {
+      const next = new Date(month.getFullYear(), month.getMonth() + amount, 1);
+      this.monthlyMonth = next;
+      void this.refresh();
+    };
+    const prev = heading.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Previous month", "aria-label": "Previous month" } });
+    setIcon(prev, "chevron-left");
+    prev.onclick = () => shift(-1);
+    heading.createEl("h3", { text: key });
+    const next = heading.createEl("button", { cls: "manager-today-calendar-arrow", attr: { title: "Next month", "aria-label": "Next month" } });
+    setIcon(next, "chevron-right");
+    next.onclick = () => shift(1);
+    const file = this.app.vault.getMarkdownFiles().find(item => item.basename === key || item.basename === `🗓️ ${key}`);
+    if (!file) {
+      content.createEl("p", { cls: "manager-today-muted", text: `No monthly note ${key}.md found.`, attr: { role: "status" } });
+      return;
+    }
+    const open = heading.createEl("button", { cls: "manager-dashboard-section-link", text: "Open note", attr: { title: "Open " + file.basename, "aria-label": "Open " + file.basename } });
+    open.onclick = () => void this.app.workspace.getLeaf(true).openFile(file);
+    const source = await this.app.vault.cachedRead(file);
+    if (!isCurrent()) return;
+    const body = source.slice(getFrontMatterInfo(source).contentStart);
+    const panel = content.createDiv({ cls: "manager-today-panel markdown-rendered" });
+    await MarkdownRenderer.render(this.app, body, panel, file.path, scope);
+    if (!isCurrent()) return;
+    panel.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach(box => { box.disabled = true; });
+    panel.addEventListener("click", event => {
+      const link = (event.target instanceof Element ? event.target : null)?.closest("a.internal-link");
+      const path = link?.getAttribute("data-href") ?? link?.getAttribute("href");
+      if (!path) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void this.app.workspace.openLinkText(path, file.path, true);
+    });
+  }
+
   async refresh(): Promise<void> {
     this.clear();
     const generation = this.generation;
@@ -117,7 +160,7 @@ class TodayView extends ItemView {
     const header = root.createDiv({ cls: "manager-today-header" });
     const title = header.createDiv({ cls: "manager-today-title" });
     title.createEl("h1", { text: "Dashboard" });
-    if (this.tab !== "Review" && this.tab !== "Scheduler") {
+    if (this.tab !== "Review" && this.tab !== "Scheduler" && this.tab !== "Monthly") {
       title.createDiv({ cls: "manager-today-muted", text: selected.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) });
     }
     const actions = header.createDiv({ cls: "manager-today-actions" });
@@ -142,7 +185,7 @@ class TodayView extends ItemView {
       };
     }
     const nav = root.createDiv({ cls: "manager-today-tabs", attr: { role: "group", "aria-label": "Daily dashboard views" } });
-    for (const name of ["Today", "Scheduler", "Stream", "Review"] as const) {
+    for (const name of ["Today", "Scheduler", "Stream", "Review", "Monthly"] as const) {
       const label = name === "Stream" ? "Timeline" : name;
       const button = nav.createEl("button", { text: label, cls: this.tab === name ? "is-active" : "", attr: { title: label, "aria-label": label, "aria-pressed": String(this.tab === name) } });
       button.onclick = () => {
@@ -167,6 +210,10 @@ class TodayView extends ItemView {
     if (this.tab === "Review") {
       const content = root.createDiv({ cls: "manager-review-content" });
       await renderJournalReview(this.app, content, scope, () => generation === this.generation);
+      return;
+    }
+    if (this.tab === "Monthly") {
+      await this.renderMonthly(root, scope, () => generation === this.generation);
       return;
     }
     const calendar = root.createDiv({ cls: "manager-today-calendar" });

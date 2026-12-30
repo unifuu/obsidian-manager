@@ -31,6 +31,7 @@ import {
 import { ProgressTracker } from "./progress/progress";
 import { registerDailyTaskFormatting } from "./daily-notes/daily-tasks";
 import { registerDevsView } from "./devs-dashboard/devs-view";
+import { registerCharactersDashboard } from "./characters-dashboard/characters-view";
 import { findDevTemplate, registerDevsLinkCreation } from "./devs-dashboard/dev-link-creation";
 import { registerJournalsView } from "./daily-notes/journals-view";
 import { registerTodayView } from "./daily-notes/today-view";
@@ -146,6 +147,11 @@ export default class ObsidianEvePlugin extends Plugin {
 
   private refreshInfras?: () => void;
   private refreshDashboard?: () => void;
+  private refreshCharacters?: () => void;
+
+  refreshCharactersDashboard(): void {
+    this.refreshCharacters?.();
+  }
 
   async setDashboardShortcuts(icons: DashboardShortcut[]): Promise<void> {
     await this.settingsWriter.save({ dashboardShortcuts: icons });
@@ -297,10 +303,17 @@ export default class ObsidianEvePlugin extends Plugin {
     const openGames = registerMediaNotesDashboard(this, "game", mediaNoteActions);
     const openAnime = registerMediaNotesDashboard(this, "anime", mediaNoteActions);
     const openMovies = registerMediaNotesDashboard(this, "movie", mediaNoteActions);
+    const charactersDashboard = registerCharactersDashboard(this, {
+      getCoverField: () => this.settings.coverField,
+      getFolder: () => this.settings.characterLibraryFolder
+    });
+    const openCharacters = charactersDashboard.open;
+    this.refreshCharacters = charactersDashboard.refresh;
     let openMediaLibrary: () => Promise<void> = async () => {};
     const dashboardOpeners = registerTodayView(this, () => this.settings.coverField, () => this.settings.timelineFolder, getTimelineColors, getMediaFolder, {
       mediaLibrary: () => openMediaLibrary(),
       devs: openDevsDashboard,
+      characters: openCharacters,
       mindsets: openMindsetsDashboard,
       infras: infras.open,
       books: openBooks,
@@ -737,7 +750,8 @@ class ObsidianEveSettingTab extends PluginSettingTab {
 
   private renderVaultFolderSettings(containerEl: HTMLElement, navigation: RuleSettingsNavigation): void {
     containerEl.createEl("h3", { text: "Library and Scheduler" });
-    renderMediaLibraryFolderSettings(containerEl, this.app, this.plugin.settings, () => this.plugin.saveSettings());
+    renderMediaLibraryFolderSettings(containerEl, this.app, this.plugin.settings, () => this.plugin.saveSettings(),
+      () => this.plugin.refreshCharactersDashboard());
     containerEl.createEl("h3", { text: "Devs" });
     new Setting(containerEl).setName("Dev note template")
       .setDesc("Used when opening an unresolved link from a Devs note. Leave blank to use Obsidian’s Templates folder.")
